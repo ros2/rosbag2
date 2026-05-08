@@ -67,17 +67,6 @@ void TestPlugin::remove_topic(const rosbag2_storage::TopicMetadata & /*topic*/)
 {
 }
 
-void TestPlugin::write(const std::shared_ptr<const rosbag2_storage::SerializedBagMessage> msg)
-{
-  (void) msg;
-}
-
-void TestPlugin::write(
-  const std::vector<std::shared_ptr<const rosbag2_storage::SerializedBagMessage>> & msg)
-{
-  (void) msg;
-}
-
 bool TestPlugin::write_message(
   const std::shared_ptr<const rosbag2_storage::SerializedBagMessage> msg)
 {
