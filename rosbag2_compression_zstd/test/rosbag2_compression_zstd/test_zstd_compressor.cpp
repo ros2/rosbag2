@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <zstd.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -310,4 +312,57 @@ TEST_F(CompressionHelperFixture, zstd_decompress_serialized_bag_message)
   EXPECT_NO_THROW(decompressor.decompress_serialized_bag_message(compressed_msg.get()));
   std::string new_msg = deserialize_message(msg->serialized_data);
   EXPECT_EQ(new_msg, message_);
+}
+
+TEST_F(CompressionHelperFixture, zstd_compress_file_uri_ends_frame_on_buffer_boundary)
+{
+  // compress_uri() reads the file in chunks of ZSTD_CStreamInSize() bytes
+  const size_t buffer_size = ZSTD_CStreamInSize();
+  const std::vector<size_t> file_sizes{
+    0, buffer_size - 1, buffer_size, buffer_size + 1, 8 * buffer_size};
+
+  for (const auto file_size : file_sizes) {
+    SCOPED_TRACE("file size: " + std::to_string(file_size));
+    const auto uri =
+      (fs::path(temporary_dir_path_) / (std::to_string(file_size) + ".bin")).generic_string();
+
+    std::vector<char> initial_data(file_size);
+    for (size_t i = 0; i < file_size; i++) {
+      initial_data[i] = static_cast<char>(i % 251);
+    }
+    {
+      auto out = std::ofstream{uri, std::ios_base::binary};
+      out.exceptions(std::ofstream::failbit | std::ofstream::badbit);
+      out.write(initial_data.data(), static_cast<std::streamsize>(initial_data.size()));
+    }
+
+    auto compressor = rosbag2_compression_zstd::ZstdCompressor{};
+    const auto compressed_uri = compressor.compress_uri(uri);
+    const auto compressed_data = read_file(compressed_uri);
+    // An empty input file still has to give a complete (empty) frame, not an empty file
+    EXPECT_FALSE(compressed_data.empty());
+    if (compressed_data.empty()) {
+      continue;
+    }
+
+    // ZSTD_decompress() fails if the compressed data does not end with a complete frame
+    std::vector<char> decompressed_data(file_size);
+    const auto result = ZSTD_decompress(
+      decompressed_data.data(), decompressed_data.size(),
+      compressed_data.data(), compressed_data.size());
+    if (ZSTD_isError(result)) {
+      ADD_FAILURE() << "ZSTD_decompress() failed: " << ZSTD_getErrorName(result);
+      continue;
+    }
+
+    EXPECT_EQ(file_size, result);
+    EXPECT_EQ(initial_data, decompressed_data);
+
+    // decompress_uri() writes its output under the name of the initial file. Remove that file
+    // first, so that what is read back below can only come from the decompressor.
+    ASSERT_TRUE(fs::remove(fs::path{uri}));
+    auto decompressor = rosbag2_compression_zstd::ZstdDecompressor{};
+    const auto decompressed_uri = decompressor.decompress_uri(compressed_uri);
+    EXPECT_EQ(initial_data, read_file(decompressed_uri));
+  }
 }
