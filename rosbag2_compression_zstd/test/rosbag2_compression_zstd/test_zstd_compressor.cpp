@@ -310,7 +310,7 @@ TEST_F(CompressionHelperFixture, zstd_compress_file_uri_ends_frame_on_buffer_bou
   for (const auto file_size : file_sizes) {
     SCOPED_TRACE("file size: " + std::to_string(file_size));
     const auto uri =
-      (fs::path(temporary_dir_path_) / (std::to_string(file_size) + ".bin")).generic_string();
+      (rcpputils::fs::path(temporary_dir_path_) / (std::to_string(file_size) + ".bin")).string();
 
     std::vector<char> initial_data(file_size);
     for (size_t i = 0; i < file_size; i++) {
@@ -346,7 +346,7 @@ TEST_F(CompressionHelperFixture, zstd_compress_file_uri_ends_frame_on_buffer_bou
 
     // decompress_uri() writes its output under the name of the initial file. Remove that file
     // first, so that what is read back below can only come from the decompressor.
-    ASSERT_TRUE(fs::remove(fs::path{uri}));
+    ASSERT_TRUE(rcpputils::fs::remove(rcpputils::fs::path{uri}));
     auto decompressor = rosbag2_compression_zstd::ZstdDecompressor{};
     const auto decompressed_uri = decompressor.decompress_uri(compressed_uri);
     EXPECT_EQ(initial_data, read_file(decompressed_uri));

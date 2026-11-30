@@ -73,18 +73,8 @@ if(BUILD_TESTING)
 
   ament_add_gmock(test_zstd_compressor
     test/rosbag2_compression_zstd/test_zstd_compressor.cpp)
-<<<<<<< HEAD
   target_link_libraries(test_zstd_compressor ${PROJECT_NAME})
-  ament_target_dependencies(test_zstd_compressor rclcpp rosbag2_test_common)
-=======
-  target_link_libraries(test_zstd_compressor
-    ament_cmake_ros_core::ament_ros_defaults
-    ${PROJECT_NAME}
-    rclcpp::rclcpp
-    rosbag2_test_common::rosbag2_test_common
-    zstd::zstd
-  )
->>>>>>> 1175dc3 (Always end the zstd frame in ZstdCompressor::compress_uri (#2575))
+  ament_target_dependencies(test_zstd_compressor rclcpp rosbag2_test_common zstd)
 endif()
 
 ament_package()
