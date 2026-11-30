@@ -7,10 +7,10 @@
   <maintainer email="gbiggs@killbots.net">geoff</maintainer>
   <license>Apache-2.0</license>
 
+  <depend>example_interfaces</depend>
   <depend>rclpy</depend>
   <depend>rosbag2_compression</depend>
   <depend>rosbag2_py</depend>
-  <depend>example_interfaces</depend>
   <depend>std_msgs</depend>
 
   <exec_depend>rosidl_runtime_py</exec_depend>
