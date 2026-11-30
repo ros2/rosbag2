@@ -71,8 +71,9 @@ std::vector<uint8_t> recorded_bytes(
 
 // With acceptable_buffer_backends set to something other than "cpu", topics whose type has a
 // rosidl::Buffer field are subscribed with rosbag2_transport::BufferAwareSubscription instead of a
-// generic subscription. Plain CPU publishers must still be recorded, with the same size and
-// content as the normal serialization, and other topics must keep the generic subscription.
+// generic subscription. Plain CPU publishers must still be recorded with the same content, buffer-
+// aware topics with the same size as the normal serialization, and other topics must keep the
+// generic subscription.
 TEST_F(RecordIntegrationTestFixture, buffer_aware_recording_stores_equivalent_messages)
 {
   auto array_message = get_messages_arrays()[0];
@@ -133,18 +134,17 @@ TEST_F(RecordIntegrationTestFixture, buffer_aware_recording_stores_equivalent_me
   EXPECT_NE(nullptr, dynamic_cast<rclcpp::GenericSubscription *>(
       subscriptions.at(string_topic).get())) << string_topic;
 
-  // The stored size must equal the normal serialization. Raw bytes are not compared because CDR
-  // alignment padding is not zeroed and may differ between serializations of the same message.
-  const std::unordered_map<std::string, size_t> expected_sizes = {
-    {array_topic, expected_bytes(*array_message).size()},
-    {string_topic, expected_bytes(*string_message).size()},
-    {sequence_topic, expected_bytes(*sequence_message).size()},
-  };
+  // BufferAwareSubscription serializes with rmw_serialize, so its stored size must equal the normal
+  // serialization. The size is not checked for generic subscriptions because they store the bytes
+  // as the RMW delivers them, which may include trailing padding (rmw_cyclonedds_cpp pads to a
+  // multiple of 4 bytes). Raw bytes are not compared because CDR alignment padding is not zeroed
+  // and may differ between serializations of the same message.
+  const size_t expected_sequence_size = expected_bytes(*sequence_message).size();
   std::unordered_map<std::string, size_t> count_per_topic;
   for (const auto & message : recorded_messages) {
-    ASSERT_TRUE(expected_sizes.count(message->topic_name) == 1) << message->topic_name;
-    EXPECT_EQ(expected_sizes.at(message->topic_name), recorded_bytes(message).size()) <<
-      message->topic_name;
+    if (message->topic_name == sequence_topic) {
+      EXPECT_EQ(expected_sequence_size, recorded_bytes(message).size());
+    }
     count_per_topic[message->topic_name]++;
   }
   EXPECT_EQ(2u, count_per_topic[array_topic]);
