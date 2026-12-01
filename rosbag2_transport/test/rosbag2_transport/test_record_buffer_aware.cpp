@@ -90,7 +90,7 @@ TEST_F(RecordIntegrationTestFixture, buffer_aware_recording_stores_equivalent_me
 
   rosbag2_transport::RecordOptions record_options;
   record_options.topics = {array_topic, string_topic, sequence_topic};
-  record_options.rmw_serialization_format = "rmw_format";
+  record_options.output_serialization_format = "rmw_format";
   record_options.topic_polling_interval = std::chrono::milliseconds(50);
   record_options.acceptable_buffer_backends = "any";
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(
@@ -176,7 +176,7 @@ TEST_F(RecordIntegrationTestFixture, unknown_buffer_backend_name_fails_fast)
 {
   rosbag2_transport::RecordOptions record_options;
   record_options.topics = {"/some_topic"};
-  record_options.rmw_serialization_format = "rmw_format";
+  record_options.output_serialization_format = "rmw_format";
   record_options.acceptable_buffer_backends = "cpu, no_such_backend";
 
   try {
@@ -202,7 +202,7 @@ TEST_F(RecordIntegrationTestFixture, cpu_only_backend_spellings_are_treated_as_c
     SCOPED_TRACE("acceptable_buffer_backends: '" + backends + "'");
     rosbag2_transport::RecordOptions record_options;
     record_options.topics = {topic};
-    record_options.rmw_serialization_format = "rmw_format";
+    record_options.output_serialization_format = "rmw_format";
     record_options.acceptable_buffer_backends = backends;
 
     auto options_with_topics = record_options;
@@ -240,7 +240,7 @@ TEST_F(RecordIntegrationTestFixture, any_buffer_backend_takes_precedence)
     SCOPED_TRACE("acceptable_buffer_backends: '" + backends + "'");
     rosbag2_transport::RecordOptions record_options;
     record_options.topics = {topic};
-    record_options.rmw_serialization_format = "rmw_format";
+    record_options.output_serialization_format = "rmw_format";
     record_options.acceptable_buffer_backends = backends;
     record_options.buffer_aware_topics = {topic};
 
@@ -305,7 +305,7 @@ TEST_F(RecordIntegrationTestFixture, buffer_aware_topics_selects_topics_explicit
 
   rosbag2_transport::RecordOptions record_options;
   record_options.topics = {listed_topic, unlisted_topic, string_topic};
-  record_options.rmw_serialization_format = "rmw_format";
+  record_options.output_serialization_format = "rmw_format";
   record_options.topic_polling_interval = std::chrono::milliseconds(50);
   record_options.acceptable_buffer_backends = "any";
   // The string topic is listed but its type has no Buffer field, so it stays generic.
@@ -360,7 +360,7 @@ TEST_F(RecordIntegrationTestFixture, buffer_aware_topics_without_a_backend_fails
 {
   rosbag2_transport::RecordOptions record_options;
   record_options.topics = {"/some_topic"};
-  record_options.rmw_serialization_format = "rmw_format";
+  record_options.output_serialization_format = "rmw_format";
   record_options.buffer_aware_topics = {"/some_topic"};
 
   EXPECT_THROW(
