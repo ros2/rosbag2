@@ -14,6 +14,7 @@
   <buildtool_depend>ament_cmake_ros</buildtool_depend>
   <buildtool_depend>ament_cmake_ros_core</buildtool_depend>
 
+  <depend>keyboard_handler</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_action</depend>
   <depend>rclcpp_components</depend>
@@ -24,7 +25,6 @@
   <depend>rosbag2_cpp</depend>
   <depend>rosbag2_interfaces</depend>
   <depend>rosbag2_storage</depend>
-  <depend>keyboard_handler</depend>
 
   <test_depend>ament_cmake_gmock</test_depend>
   <test_depend>ament_index_cpp</test_depend>
@@ -33,8 +33,8 @@
   <test_depend>composition_interfaces</test_depend>
   <test_depend>rmw_implementation_cmake</test_depend>
   <test_depend>rosbag2_compression_zstd</test_depend>
-  <test_depend>rosbag2_test_common</test_depend>
   <test_depend>rosbag2_storage_default_plugins</test_depend>
+  <test_depend>rosbag2_test_common</test_depend>
   <test_depend>test_msgs</test_depend>
 
   <export>

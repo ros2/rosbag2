@@ -14,25 +14,25 @@
   <buildtool_depend>ament_cmake_ros_core</buildtool_depend>
 
   <exec_depend>ament_index_python</exec_depend>
-  <exec_depend>python3-psutil</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-psutil</exec_depend>
 
   <depend>rclcpp</depend>
-  <depend>rosbag2_compression</depend>
-  <depend>rosbag2_py</depend>
-  <depend>rosbag2_cpp</depend>
-  <depend>rosbag2_storage</depend>
   <depend>rmw</depend>
+  <depend>rosbag2_compression</depend>
+  <depend>rosbag2_cpp</depend>
   <depend>rosbag2_performance_benchmarking_msgs</depend>
+  <depend>rosbag2_py</depend>
+  <depend>rosbag2_storage</depend>
   <depend>sensor_msgs</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
   <test_depend>launch_ros</test_depend>
-  <test_depend>ros_testing</test_depend>
-  <test_depend>ros2launch</test_depend>
   <test_depend>ros2bag</test_depend>
+  <test_depend>ros2launch</test_depend>
+  <test_depend>ros_testing</test_depend>
   <test_depend>rosbag2_storage_default_plugins</test_depend>
   <test_depend>rosbag2_test_common</test_depend>
 
