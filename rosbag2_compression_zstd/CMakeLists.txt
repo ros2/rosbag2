@@ -74,7 +74,7 @@ if(BUILD_TESTING)
   ament_add_gmock(test_zstd_compressor
     test/rosbag2_compression_zstd/test_zstd_compressor.cpp)
   target_link_libraries(test_zstd_compressor ${PROJECT_NAME})
-  ament_target_dependencies(test_zstd_compressor rclcpp rosbag2_test_common)
+  ament_target_dependencies(test_zstd_compressor rclcpp rosbag2_test_common zstd)
 endif()
 
 ament_package()
