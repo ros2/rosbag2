@@ -719,14 +719,6 @@ bool RecorderImpl::record(const std::string & uri)
   RCLCPP_INFO(node->get_logger(), "Starting recording to '%s'", storage_options_.uri.c_str());
 
   // Check serialization format options
-  if (!record_options_.rmw_serialization_format.empty() &&
-    record_options_.output_serialization_format.empty())
-  {
-    RCLCPP_WARN(node->get_logger(),
-      "The rmw_serialization_format option is deprecated and will be removed in a future release.\n"
-      "Please use output_serialization_format instead.");
-    record_options_.output_serialization_format = record_options_.rmw_serialization_format;
-  }
   if (record_options_.input_serialization_format.empty()) {
     record_options_.input_serialization_format = rmw_get_serialization_format();
     RCLCPP_WARN(node->get_logger(),
@@ -2074,6 +2066,13 @@ Recorder::Recorder(const rclcpp::NodeOptions & node_options)
 Recorder::Recorder(
   const std::string & node_name,
   const rclcpp::NodeOptions & node_options)
+: Recorder(node_name, node_options, true)
+{}
+
+Recorder::Recorder(
+  const std::string & node_name,
+  const rclcpp::NodeOptions & node_options,
+  bool start_recording)
 : rclcpp::Node(node_name, node_options)
 {
   rosbag2_storage::StorageOptions storage_options = get_storage_options_from_node_params(*this);
@@ -2090,7 +2089,9 @@ Recorder::Recorder(
   pimpl_ = std::make_unique<RecorderImpl>(
     this, std::move(writer), keyboard_handler,
     storage_options, record_options);
-  pimpl_->record();
+  if (start_recording) {
+    pimpl_->record();
+  }
 }
 
 Recorder::Recorder(
