@@ -1,0 +1,4 @@
+---
+# URI of the bag currently being recorded to,
+# or an empty string if the recorder is not recording
+string uri
