@@ -125,6 +125,26 @@ TEST_P(TestRewrite, test_noop_rewrite) {
   EXPECT_EQ(metadata.topics_with_message_count[0].topic_metadata.serialization_format, "cdr");
 }
 
+TEST_P(TestRewrite, test_rewrite_prints_progress) {
+  use_input_a();
+
+  rosbag2_storage::StorageOptions output_storage;
+  output_storage.uri = (output_dir_ / "progress").string();
+  output_storage.storage_id = storage_id_;
+  rosbag2_transport::RecordOptions output_record;
+  output_record.all_topics = true;
+  output_bags_.push_back({output_storage, output_record});
+
+  testing::internal::CaptureStdout();
+  rosbag2_transport::bag_rewrite(input_bags_, output_bags_);
+  const std::string output = testing::internal::GetCapturedStdout();
+
+  // Input bag A holds 100 + 50 messages; progress must report the total
+  // message count and reach 100% by the end of the rewrite
+  EXPECT_THAT(output, HasSubstr("150 messages"));
+  EXPECT_THAT(output, HasSubstr("100%"));
+}
+
 TEST_P(TestRewrite, test_merge) {
   use_input_a();
   use_input_b();
