@@ -2,7 +2,7 @@
 <package format="2">
   <name>rosbag2</name>
   <version>0.35.1</version>
-  <description>Meta package for rosbag2 related packages</description>
+  <description>Meta package for rosbag2 related packages, providing the rosbag2::Player and rosbag2::Recorder composable nodes</description>
   <maintainer email="michael.orlov@apex.ai">Michael Orlov</maintainer>
   <maintainer email="geoff@openrobotics.org">Geoffrey Biggs</maintainer>
   <maintainer email="michel@ekumenlabs.com">Michel Hidalgo</maintainer>
@@ -10,7 +10,8 @@
   <maintainer email="ros-tooling@googlegroups.com">ROS Tooling Working Group</maintainer>
   <license>Apache-2.0</license>
 
-  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_ros</buildtool_depend>
+  <buildtool_depend>ament_cmake_ros_core</buildtool_depend>
 
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
@@ -26,8 +27,18 @@
   <exec_depend>rosbag2_compression_zstd</exec_depend>
   <exec_depend>rosbag2_storage_default_plugins</exec_depend>
 
+  <test_depend>ament_cmake_gmock</test_depend>
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+  <test_depend>ament_index_cpp</test_depend>
+  <test_depend>composition_interfaces</test_depend>
+  <test_depend>rcpputils</test_depend>
+  <test_depend>rosbag2_cpp</test_depend>
+  <test_depend>rosbag2_interfaces</test_depend>
+  <test_depend>rosbag2_storage</test_depend>
   <test_depend>rosbag2_test_common</test_depend>
   <test_depend>rosbag2_tests</test_depend>
+  <test_depend>test_msgs</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

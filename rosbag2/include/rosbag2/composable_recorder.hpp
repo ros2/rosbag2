@@ -12,13 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/* This header must be included by all rclcpp headers which declare symbols
- * which are defined in the rclcpp library. When not building the rclcpp
- * library, i.e. when using the headers in other package's code, the contents
- * of this header change the visibility of certain symbols which the rclcpp
- * library cannot have, but the consuming code must have inorder to link.
- */
-
 #ifndef ROSBAG2__COMPOSABLE_RECORDER_HPP_
 #define ROSBAG2__COMPOSABLE_RECORDER_HPP_
 
@@ -40,8 +33,8 @@ public:
   explicit Recorder(const rclcpp::NodeOptions & node_options);
 
   /// \brief Default constructor and entry point for the composable recorder.
-  /// Will construct Recorder class and initialize play_options, storage_options from node
-  /// parameters. At the end will call Recorder::play() to automatically start playback in a
+  /// Will construct Recorder class and initialize record_options, storage_options from node
+  /// parameters. At the end will call Recorder::record() to automatically start recording in a
   /// separate thread.
   /// \param node_name Name for the underlying node.
   /// \param node_options Node options which will be used during construction of the underlying
