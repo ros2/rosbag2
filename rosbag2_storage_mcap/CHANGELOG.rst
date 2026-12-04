@@ -2,6 +2,17 @@
 Changelog for package rosbag2_storage_mcap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.35.2 (2026-12-04)
+-------------------
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* removed deprecated API (`#2427 <https://github.com/ros2/rosbag2/issues/2427>`_)
+* Remove dead EOL-distro compatibility code from rosbag2_storage_mcap (`#2570 <https://github.com/ros2/rosbag2/issues/2570>`_)
+* Rolling release 0.35.1 (`#2551 <https://github.com/ros2/rosbag2/issues/2551>`_)
+* Update mcap_vendor to mcap 2.2.0. (`#2538 <https://github.com/ros2/rosbag2/issues/2538>`_)
+* Include what you use (`#2498 <https://github.com/ros2/rosbag2/issues/2498>`_)
+* Remove old-style ament_export_include_directories/libraries calls (`#2519 <https://github.com/ros2/rosbag2/issues/2519>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette, Christophe Bedard, Jooyoung Lim
+
 0.35.1 (2026-11-03)
 -------------------
 * Update mcap_vendor to mcap 2.2.0. (`#2538 <https://github.com/ros2/rosbag2/issues/2538>`_)

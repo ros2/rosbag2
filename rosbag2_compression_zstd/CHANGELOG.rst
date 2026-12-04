@@ -2,6 +2,15 @@
 Changelog for package rosbag2_compression_zstd
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.35.2 (2026-12-04)
+-------------------
+* Always end the zstd frame in ZstdCompressor::compress_uri (`#2575 <https://github.com/ros2/rosbag2/issues/2575>`_)
+* Rolling release 0.35.1 (`#2551 <https://github.com/ros2/rosbag2/issues/2551>`_)
+* Include what you use (`#2498 <https://github.com/ros2/rosbag2/issues/2498>`_)
+* Remove old-style ament_export_include_directories/libraries calls (`#2519 <https://github.com/ros2/rosbag2/issues/2519>`_)
+* Use the SPDX identifier Apache-2.0 in license declarations (`#2508 <https://github.com/ros2/rosbag2/issues/2508>`_)
+* Contributors: Alejandro Hernández Cordero, Collin Craig, Jooyoung Lim, Michael Carroll
+
 0.35.1 (2026-11-03)
 -------------------
 * Include what you use (`#2498 <https://github.com/ros2/rosbag2/issues/2498>`_)

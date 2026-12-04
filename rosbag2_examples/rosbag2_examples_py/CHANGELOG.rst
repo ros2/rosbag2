@@ -2,6 +2,15 @@
 Changelog for package rosbag2_examples_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.35.2 (2026-12-04)
+-------------------
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* Remove deprecated rosbag2_py Reader.read_next() (`#2572 <https://github.com/ros2/rosbag2/issues/2572>`_)
+* Rolling release 0.35.1 (`#2551 <https://github.com/ros2/rosbag2/issues/2551>`_)
+* Remove unused args argument from main() in rosbag2_examples_py (`#2520 <https://github.com/ros2/rosbag2/issues/2520>`_)
+* Use the SPDX identifier Apache-2.0 in license declarations (`#2508 <https://github.com/ros2/rosbag2/issues/2508>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette, Christophe Bedard, Michael Carroll, Shiven Solanki
+
 0.35.1 (2026-11-03)
 -------------------
 * Remove unused args argument from main() in rosbag2_examples_py (`#2520 <https://github.com/ros2/rosbag2/issues/2520>`_)
