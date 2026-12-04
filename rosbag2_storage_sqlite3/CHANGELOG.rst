@@ -2,6 +2,15 @@
 Changelog for package rosbag2_storage_default_plugins
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.35.2 (2026-12-04)
+-------------------
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* removed deprecated API (`#2427 <https://github.com/ros2/rosbag2/issues/2427>`_)
+* Rolling release 0.35.1 (`#2551 <https://github.com/ros2/rosbag2/issues/2551>`_)
+* Include what you use (`#2498 <https://github.com/ros2/rosbag2/issues/2498>`_)
+* Use the SPDX identifier Apache-2.0 in license declarations (`#2508 <https://github.com/ros2/rosbag2/issues/2508>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette, Michael Carroll
+
 0.35.1 (2026-11-03)
 -------------------
 * Include what you use (`#2498 <https://github.com/ros2/rosbag2/issues/2498>`_)

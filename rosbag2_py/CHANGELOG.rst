@@ -2,6 +2,18 @@
 Changelog for package rosbag2_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.35.2 (2026-12-04)
+-------------------
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* removed deprecated API (`#2427 <https://github.com/ros2/rosbag2/issues/2427>`_)
+* Remove deprecated rosbag2_py Reader.read_next() (`#2572 <https://github.com/ros2/rosbag2/issues/2572>`_)
+* Rolling release 0.35.1 (`#2551 <https://github.com/ros2/rosbag2/issues/2551>`_)
+* Add output URI override to ros2 bag convert (`#2529 <https://github.com/ros2/rosbag2/issues/2529>`_)
+* Include what you use (`#2498 <https://github.com/ros2/rosbag2/issues/2498>`_)
+* Use the SPDX identifier Apache-2.0 in license declarations (`#2508 <https://github.com/ros2/rosbag2/issues/2508>`_)
+* Re-run stubgen (`#2501 <https://github.com/ros2/rosbag2/issues/2501>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette, Christophe Bedard, Michael Carlstrom, Michael Carroll, TinyGeek
+
 0.35.1 (2026-11-03)
 -------------------
 * Add output URI override to ros2 bag convert (`#2529 <https://github.com/ros2/rosbag2/issues/2529>`_)

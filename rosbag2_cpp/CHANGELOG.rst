@@ -2,6 +2,21 @@
 Changelog for package rosbag2_cpp
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.35.2 (2026-12-04)
+-------------------
+* Use std::filesystem::path overloads from rcpputils (`#2588 <https://github.com/ros2/rosbag2/issues/2588>`_)
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* removed deprecated API (`#2427 <https://github.com/ros2/rosbag2/issues/2427>`_)
+* Treat wstring as a primitive type in .msg dependency parsing (`#2561 <https://github.com/ros2/rosbag2/issues/2561>`_)
+* Add missing action_msgs test dependency to rosbag2_cpp (`#2562 <https://github.com/ros2/rosbag2/issues/2562>`_)
+* Rolling release 0.35.1 (`#2551 <https://github.com/ros2/rosbag2/issues/2551>`_)
+* Fix Invoke deprecation (`#2522 <https://github.com/ros2/rosbag2/issues/2522>`_)
+* Include what you use (`#2498 <https://github.com/ros2/rosbag2/issues/2498>`_)
+* Account for cached messages size in bagfile split-by-size decision (`#2496 <https://github.com/ros2/rosbag2/issues/2496>`_)
+* Remove old-style ament_export_include_directories/libraries calls (`#2519 <https://github.com/ros2/rosbag2/issues/2519>`_)
+* Use the SPDX identifier Apache-2.0 in license declarations (`#2508 <https://github.com/ros2/rosbag2/issues/2508>`_)
+* Contributors: Alejandro Hernández Cordero, Barry Xu, Chris Lalancette, Jooyoung Lim, KR Ravindra, Michael Carroll, mosfet80
+
 0.35.1 (2026-11-03)
 -------------------
 * Fix Invoke deprecation (`#2522 <https://github.com/ros2/rosbag2/issues/2522>`_)
