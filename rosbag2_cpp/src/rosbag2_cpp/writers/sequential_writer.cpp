@@ -236,6 +236,15 @@ void SequentialWriter::close()
     execute_bag_split_callbacks(closed_file, "");
   }
 
+  if (metadata_.message_count == 0) {
+    // An empty bag has no message timestamps. Use the epoch instead of the sentinel
+    // max() value so the written metadata matches the read path.
+    metadata_.starting_time = std::chrono::time_point<std::chrono::high_resolution_clock>{};
+    for (auto & file : metadata_.files) {
+      file.starting_time = std::chrono::time_point<std::chrono::high_resolution_clock>{};
+    }
+  }
+
   if (!base_folder_.empty()) {
     metadata_io_->write_metadata(base_folder_, metadata_);
   }
