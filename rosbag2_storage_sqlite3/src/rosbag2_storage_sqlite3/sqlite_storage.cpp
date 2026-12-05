@@ -978,7 +978,15 @@ void SqliteStorage::read_metadata()
 
   metadata_.starting_time =
     std::chrono::time_point<std::chrono::high_resolution_clock>(std::chrono::nanoseconds(min_time));
-  metadata_.duration = std::chrono::nanoseconds(max_time) - std::chrono::nanoseconds(min_time);
+  const bool duration_would_overflow =
+    min_time<0 && max_time> std::numeric_limits<int64_t>::max() + min_time;
+  if (min_time <= max_time && !duration_would_overflow) {
+    metadata_.duration =
+      std::chrono::nanoseconds(max_time) - std::chrono::nanoseconds(min_time);
+  } else {
+    // Corrupted timestamps must not cause a signed integer overflow.
+    metadata_.duration = std::chrono::nanoseconds{0};
+  }
   metadata_.bag_size = get_bagfile_size();
 
   if (db_schema_version_ >= 3 && database_->table_exists("schema")) {
