@@ -614,3 +614,25 @@ TEST(StoragePresetProfileValidation, parse_storage_preset_profile_works) {
     rosbag2_storage_plugins::SqliteStorage::parse_preset_profile("anything"),
     std::runtime_error);
 }
+
+TEST_F(StorageTestFixture, get_metadata_does_not_overflow_for_int64_min_timestamp)
+{
+  const auto min_timestamp = std::numeric_limits<int64_t>::min();
+  std::vector<std::tuple<std::string, int64_t, std::string, std::string, std::string>> messages =
+  {
+    std::make_tuple("first message", min_timestamp, "topic1", "type1", "rmw_format"),
+    std::make_tuple("second message", static_cast<int64_t>(1e9), "topic1", "type1", "rmw_format"),
+  };
+  write_messages_to_sqlite(messages);
+
+  const auto readable_storage = std::make_unique<rosbag2_storage_plugins::SqliteStorage>();
+  const auto db_filename =
+    (std::filesystem::path(temporary_dir_path_) / "rosbag.db3").generic_string();
+  readable_storage->open(
+    {db_filename, kPluginID},
+    rosbag2_storage::storage_interfaces::IOFlag::READ_ONLY);
+  const auto metadata = readable_storage->get_metadata();
+
+  EXPECT_THAT(metadata.message_count, Eq(2u));
+  EXPECT_THAT(metadata.duration, Eq(std::chrono::nanoseconds(0)));
+}
