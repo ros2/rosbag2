@@ -17,6 +17,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <exception>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -2724,6 +2725,27 @@ const rosbag2_transport::PlayOptions & Player::get_play_options()
 }  // namespace rosbag2_transport
 
 #include "rclcpp_components/register_node_macro.hpp"
+
+namespace rclcpp_components
+{
+// Create the deprecated rosbag2_transport::Player component without the deprecated
+// Player(const rclcpp::NodeOptions &) constructor, which the generic NodeFactoryTemplate uses.
+// The specialization keeps the class_loader name used to look up the component.
+template<>
+class NodeFactoryTemplate<rosbag2_transport::Player>: public NodeFactory
+{
+public:
+  NodeInstanceWrapper create_node_instance(const rclcpp::NodeOptions & options) override
+  {
+    auto node = std::make_shared<rosbag2_transport::Player>("rosbag2_player", options);
+    RCLCPP_WARN(node->get_logger(),
+      "The rosbag2_transport::Player composable node is deprecated."
+      " Please use rosbag2::Player instead");
+    return NodeInstanceWrapper(
+      node, std::bind(&rosbag2_transport::Player::get_node_base_interface, node));
+  }
+};
+}  // namespace rclcpp_components
 
 // Register the component with class_loader.
 // This acts as a sort of entry point, allowing the component to be
