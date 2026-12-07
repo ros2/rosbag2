@@ -25,11 +25,11 @@ target_include_directories(${PROJECT_NAME}_nodes PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>")
 target_link_libraries(${PROJECT_NAME}_nodes PUBLIC
-  ament_cmake_ros_core::ament_ros_defaults
   rclcpp::rclcpp
   rosbag2_transport::rosbag2_transport
 )
 target_link_libraries(${PROJECT_NAME}_nodes PRIVATE
+  ament_cmake_ros_core::ament_ros_defaults
   rclcpp_components::component
 )
 # Causes the visibility macros to use dllexport rather than dllimport,
@@ -58,7 +58,6 @@ install(
 # Export modern CMake targets
 ament_export_targets(export_${PROJECT_NAME}_nodes)
 ament_export_dependencies(
-  ament_cmake_ros_core
   rclcpp
   rosbag2_transport
 )
