@@ -49,7 +49,7 @@ These verbs are available for `ros2 bag`:
 
 For up-to-date information on the available options for each, use `ros2 bag <verb> --help`.
 
-Moreover, `rosbag2::Player` and `rosbag2::Recorder` components can be instantiated in `rclcpp` component containers, which makes possible to use intra-process communication for greater efficiency.
+Moreover, `rosbag2_transport::Player` and `rosbag2_transport::Recorder` components can be instantiated in `rclcpp` component containers, which makes possible to use intra-process communication for greater efficiency.
 See [composition](#composition) section for details.
 
 
@@ -714,7 +714,7 @@ For example, if we named the above XML launch script, `record_all.launch.xml`:
 $ ros2 launch record_all.launch.xml
 ```
 
-You can also invoke the `play` and `record` functionalities provided by the `rosbag2` package as nodes, using its `player` and `recorder` executables.
+You can also invoke the `play` and `record` functionalities provided by `rosbag2_transport` package as nodes.
 The advantage to use this invocation strategy is that the Python layer handling the `ros2 bag` CLI is completely skipped.
 
 ```python
@@ -723,7 +723,7 @@ import launch
 def generate_launch_description():
     return launch.LaunchDescription([
         launch.actions.Node(
-            package='rosbag2',
+            package='rosbag2_transport',
             executable='player',
             name='player',
             output="screen",
@@ -774,8 +774,8 @@ def generate_launch_description():
             executable='component_container',
             composable_node_descriptions=[
                 launch_ros.descriptions.ComposableNode(
-                    package='rosbag2',
-                    plugin='rosbag2::Player',
+                    package='rosbag2_transport',
+                    plugin='rosbag2_transport::Player',
                     name='player',
                     parameters=dump_params("/path/to/params.yaml", "player"),
                     extra_arguments=[{'use_intra_process_comms': True}]
@@ -826,14 +826,6 @@ player:
       storage_id: "mcap"
       storage_config_uri: ""
 ```
-
-A component can also be loaded in an already running container from the command line:
-
-```
-$ ros2 component load /ComponentManager rosbag2 rosbag2::Player -p storage.uri:=/path/to/rosbag/file -p play.loop:=true
-```
-
-The `rosbag2_transport::Player` and `rosbag2_transport::Recorder` components, and the `player` and `recorder` executables of the `rosbag2_transport` package, are deprecated: use the ones from the `rosbag2` package instead.
 
 For a full list of available parameters, you can refer to [`player`](rosbag2_transport/test/resources/player_node_params.yaml) and [`recorder`](rosbag2_transport/test/resources/recorder_node_params.yaml) configurations from the `test` folder of `rosbag2_transport`.
 
