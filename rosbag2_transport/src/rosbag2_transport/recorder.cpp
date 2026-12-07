@@ -1496,22 +1496,22 @@ void RecorderImpl::stop_discovery()
       RCLCPP_WARN_STREAM(node->get_logger(),
         "Failed to notify graph change while stopping discovery: " << e.what());
     }
-    if (discovery_future_.valid()) {
-      auto status = discovery_future_.wait_for(
-        std::chrono::milliseconds(500) + record_options_.topic_polling_interval);
-      if (status != std::future_status::ready) {
-        RCLCPP_ERROR_STREAM(
-          node->get_logger(),
-          "discovery_future_.wait_for(" << record_options_.topic_polling_interval.count() <<
-            ") return status: " <<
-            (status == std::future_status::timeout ? "timeout" : "deferred"));
-      } else {
-        discovery_future_.get();
-      }
-    }
   } else {
     RCLCPP_DEBUG(
       node->get_logger(), "Recorder topic discovery has already been stopped or not running.");
+  }
+
+  // Discovery may still be subscribing and using the writer even after the stop flag is cleared.
+  // Join it before stop() disables subscriptions and closes the writer.
+  if (discovery_future_.valid()) {
+    if (discovery_future_.wait_for(
+        std::chrono::milliseconds(500) + record_options_.topic_polling_interval) ==
+      std::future_status::timeout)
+    {
+      RCLCPP_WARN(
+        node->get_logger(), "Waiting for recorder topic discovery to finish stopping.");
+    }
+    discovery_future_.get();
   }
 }
 
