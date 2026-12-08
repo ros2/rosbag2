@@ -2,6 +2,13 @@
 Changelog for package rosbag2_cpp
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.33.5 (2026-12-07)
+-------------------
+
+* Add missing ``action_msgs`` test dependency to ``rosbag2_cpp`` (`#2562 <https://github.com/ros2/rosbag2/issues/2562>`_) (`#2564 <https://github.com/ros2/rosbag2/issues/2564>`_)
+* Treat ``wstring`` as a primitive type in ``.msg`` dependency parsing (`#2561 <https://github.com/ros2/rosbag2/issues/2561>`_) (`#2565 <https://github.com/ros2/rosbag2/issues/2565>`_)
+* Contributors: Barry Xu, Chris Lalancette
+
 0.33.4 (2026-09-08)
 -------------------
 * Enhance action status topic handling and filtering logic (`#2470 <https://github.com/ros2/rosbag2/issues/2470>`_) (`#2489 <https://github.com/ros2/rosbag2/issues/2489>`_)

@@ -2,6 +2,12 @@
 Changelog for package rosbag2_transport
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.33.5 (2026-12-07)
+-------------------
+
+* Fix placement of thread-safety annotation on ``insert_sequence_number_`` in ``LockedPriorityQueue`` (`#2582 <https://github.com/ros2/rosbag2/issues/2582>`_) (`#2587 <https://github.com/ros2/rosbag2/issues/2587>`_)
+* Contributors: Chris Lalancette
+
 0.33.4 (2026-09-08)
 -------------------
 * Enhance action status topic handling and filtering logic (`#2470 <https://github.com/ros2/rosbag2/issues/2470>`_) (`#2489 <https://github.com/ros2/rosbag2/issues/2489>`_)

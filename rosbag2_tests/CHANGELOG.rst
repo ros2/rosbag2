@@ -2,6 +2,9 @@
 Changelog for package rosbag2_tests
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.33.5 (2026-12-07)
+-------------------
+
 0.33.4 (2026-09-08)
 -------------------
 * Run RMW tests in isolation and call shutdown on error (`#2460 <https://github.com/ros2/rosbag2/issues/2460>`_) (`#2461 <https://github.com/ros2/rosbag2/issues/2461>`_)
