@@ -17,7 +17,7 @@ find_package(rclcpp_components REQUIRED)
 find_package(rosbag2_transport REQUIRED)
 
 # Library for the Rosbag2 composable nodes
-add_library(${PROJECT_NAME}_nodes
+add_library(${PROJECT_NAME}_nodes SHARED
   src/rosbag2/composable_player.cpp
   src/rosbag2/composable_recorder.cpp
 )

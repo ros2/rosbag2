@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/* This header must be included by all rclcpp headers which declare symbols
- * which are defined in the rclcpp library. When not building the rclcpp
+/* This header must be included by all rosbag2 headers which declare symbols
+ * which are defined in the rosbag2 library. When not building the rosbag2
  * library, i.e. when using the headers in other package's code, the contents
- * of this header change the visibility of certain symbols which the rclcpp
- * library cannot have, but the consuming code must have inorder to link.
+ * of this header change the visibility of certain symbols which the rosbag2
+ * library cannot have, but the consuming code must have in order to link.
  */
 
 #ifndef ROSBAG2__VISIBILITY_CONTROL_HPP_

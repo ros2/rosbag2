@@ -171,7 +171,7 @@ public:
     EXPECT_TRUE(result->success) << result->error_message;
   }
 
-  /// Path of an executable installed by rclcpp_components_register_node() for rosbag2.
+  /// Path of an executable installed by the rosbag2 package (player or recorder).
   static std::string rosbag2_executable(const std::string & name)
   {
     fs::path prefix;

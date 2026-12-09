@@ -95,7 +95,7 @@ public:
   /// Will call Player(node_name, node_options) constructor with node_name = "rosbag2_player".
   /// \param node_options Node options which will be used during construction of the underlying
   /// node.
-  [[deprecated("The rosbag2_transport::Player constructor for the composable player is deprecated."
+  [[deprecated("The rosbag2_transport::Player constructor for the composable player is deprecated. "
                "Please use rosbag2::Player constructor instead")]]
   ROSBAG2_TRANSPORT_PUBLIC
   explicit Player(const rclcpp::NodeOptions & node_options);
