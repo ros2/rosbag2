@@ -65,6 +65,7 @@ if(BUILD_TESTING)
     ${PROJECT_NAME}
     rclcpp::rclcpp
     rosbag2_test_common::rosbag2_test_common
+    zstd::zstd
   )
 endif()
 

@@ -109,7 +109,7 @@ static const std::regex IDL_FIELD_TYPE_REGEX{
 
 static const std::unordered_set<std::string> PRIMITIVE_TYPES{
   "bool", "byte", "char", "float32", "float64", "int8", "uint8",
-  "int16", "uint16", "int32", "uint32", "int64", "uint64", "string"};
+  "int16", "uint16", "int32", "uint32", "int64", "uint64", "string", "wstring"};
 
 static std::set<std::string> parse_msg_dependencies(
   const std::string & text,
@@ -329,12 +329,6 @@ const LocalMessageDefinitionSource::MessageSpec & LocalMessageDefinitionSource::
   // "References and pointers to data stored in the container are only invalidated by erasing that
   // element, even when the corresponding iterator is invalidated."
   return spec;
-}
-
-rosbag2_storage::MessageDefinition LocalMessageDefinitionSource::get_full_text(
-  const std::string & root_type)
-{
-  return get_full_text_ext(root_type, std::string{});
 }
 
 rosbag2_storage::MessageDefinition LocalMessageDefinitionSource::get_full_text_ext(

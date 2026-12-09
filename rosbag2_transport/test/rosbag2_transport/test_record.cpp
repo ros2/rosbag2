@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <iostream>
 #include <memory>
 #include <ostream>
@@ -78,7 +79,7 @@ TEST_F(RecordIntegrationTestFixture, published_messages_from_multiple_topics_are
 
   rosbag2_transport::RecordOptions record_options =
   {false, false, false, false, {string_topic, array_topic},
-    {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", "rmw_format", 50ms};
+    {}, {}, {}, {}, {}, {}, {}, "rmw_format", "rmw_format", 50ms};
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(
     std::move(writer_), storage_options_, record_options);
   recorder->record();
@@ -183,6 +184,79 @@ TEST_F(TemporaryDirectoryFixture, can_record_again_after_stop_with_real_storage)
   }
 }
 
+namespace
+{
+
+class DelayedTopicWriter : public MockSequentialWriter
+{
+public:
+  DelayedTopicWriter(
+    const std::string & delayed_topic, std::promise<void> & entered, std::future<void> resume)
+  : delayed_topic_(delayed_topic), entered_(entered), resume_(std::move(resume))
+  {}
+
+  void create_topic(const rosbag2_storage::TopicMetadata & topic) override
+  {
+    if (topic.name == delayed_topic_) {
+      entered_.set_value();
+      resume_.wait();
+    }
+    MockSequentialWriter::create_topic(topic);
+  }
+
+private:
+  const std::string delayed_topic_;
+  std::promise<void> & entered_;
+  std::future<void> resume_;
+};
+
+}  // namespace
+
+TEST_F(RecordIntegrationTestFixture, stop_waits_for_topic_discovery_before_clearing_subscriptions)
+{
+  const std::string existing_topic = "/stop_discovery_existing";
+  const std::string late_topic = "/stop_discovery_late";
+  std::promise<void> entered_create_topic;
+  auto entered = entered_create_topic.get_future();
+  std::promise<void> resume_create_topic;
+
+  rosbag2_test_common::PublicationManager pub_manager;
+  auto message = get_messages_strings()[0];
+  pub_manager.setup_publisher(existing_topic, message, 1);
+
+  rosbag2_transport::RecordOptions record_options;
+  record_options.topics = {existing_topic, late_topic};
+  record_options.topic_polling_interval = 10ms;
+  record_options.disable_keyboard_controls = true;
+
+  auto recorder = std::make_shared<rosbag2_transport::Recorder>(
+    std::make_shared<rosbag2_cpp::Writer>(
+      std::make_unique<DelayedTopicWriter>(
+        late_topic, entered_create_topic, resume_create_topic.get_future())),
+    storage_options_, record_options);
+
+  std::future<void> stopping;
+  {
+    // Release the worker before joining or destroying the recorder, including on assertion failure.
+    auto release = rcpputils::make_scope_exit([&]() {resume_create_topic.set_value();});
+    recorder->record();
+    ASSERT_TRUE(pub_manager.wait_for_matched(existing_topic.c_str()));
+
+    pub_manager.setup_publisher(late_topic, message, 1);
+    ASSERT_EQ(entered.wait_for(5s), std::future_status::ready);
+    stopping = std::async(std::launch::async, [&]() {recorder->stop();});
+    ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+        [&]() {return !recorder->is_discovery_running();}, 5s));
+
+    // The old stop path cleared subscriptions after its discovery timeout, before writer close
+    // could acquire the lock still held by create_topic().
+    EXPECT_FALSE(rosbag2_test_common::wait_until_condition(
+        [&]() {return recorder->get_subscribed_topics().empty();}, 1s));
+  }
+  stopping.get();
+  EXPECT_THAT(recorder->get_subscribed_topics(), IsEmpty());
+}
+
 TEST_F(RecordIntegrationTestFixture, can_record_again_after_stop)
 {
   auto basic_type_message = get_messages_basic_types()[0];
@@ -197,7 +271,7 @@ TEST_F(RecordIntegrationTestFixture, can_record_again_after_stop)
 
   rosbag2_transport::RecordOptions record_options =
   {
-    false, false, false, false, {test_topic}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format",
+    false, false, false, false, {test_topic}, {}, {}, {}, {}, {}, {}, {}, "rmw_format",
     "rmw_format", 50ms
   };
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(
@@ -308,7 +382,7 @@ TEST_F(RecordIntegrationTestFixture, qos_is_stored_in_metadata)
   pub_manager.setup_publisher(topic, string_message, 2);
 
   rosbag2_transport::RecordOptions record_options =
-  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
+  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(
     std::move(writer_), storage_options_, record_options);
   recorder->record();
@@ -373,7 +447,7 @@ TEST_F(RecordIntegrationTestFixture, records_sensor_data)
   pub_manager.setup_publisher(topic, string_message, 2, rclcpp::SensorDataQoS());
 
   rosbag2_transport::RecordOptions record_options =
-  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
+  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(
     std::move(writer_), storage_options_, record_options);
   recorder->record();
@@ -417,7 +491,7 @@ TEST_F(RecordIntegrationTestFixture, receives_latched_messages)
   pub_manager.run_publishers();
 
   rosbag2_transport::RecordOptions record_options =
-  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
+  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(
     std::move(writer_), storage_options_, record_options);
   recorder->record();
@@ -455,7 +529,6 @@ TEST_F(RecordIntegrationTestFixture, repeat_transient_local_topics_register_requ
 
   rosbag2_transport::RecordOptions record_options;
   record_options.topics = {topic};
-  record_options.rmw_serialization_format = "rmw_format";
   record_options.topic_polling_interval = 100ms;
   record_options.repeat_transient_local_messages[topic] = 3;
 
@@ -497,7 +570,6 @@ TEST_F(RecordIntegrationTestFixture, repeat_all_transient_local_auto_detects_mix
 
   rosbag2_transport::RecordOptions record_options;
   record_options.topics = {topic};
-  record_options.rmw_serialization_format = "rmw_format";
   record_options.topic_polling_interval = 100ms;
   record_options.repeat_all_transient_local_depth = expected_depth;
 
@@ -535,7 +607,6 @@ TEST_F(RecordIntegrationTestFixture, repeat_all_transient_local_skips_volatile_o
 
   rosbag2_transport::RecordOptions record_options;
   record_options.topics = {topic};
-  record_options.rmw_serialization_format = "rmw_format";
   record_options.topic_polling_interval = 100ms;
   record_options.repeat_all_transient_local_depth = 5;
 
@@ -581,7 +652,7 @@ TEST_F(RecordIntegrationTestFixture, mixed_qos_subscribes) {
     topic, profile_transient_local);
 
   rosbag2_transport::RecordOptions record_options =
-  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
+  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(
     std::move(writer_), storage_options_, record_options);
   recorder->record();
@@ -630,7 +701,7 @@ TEST_F(RecordIntegrationTestFixture, duration_and_noncompatibility_policies_mixe
   auto publisher_liveliness = create_pub(profile_liveliness);
 
   rosbag2_transport::RecordOptions record_options =
-  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
+  {false, false, false, false, {topic}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 100ms};
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(
     std::move(writer_), storage_options_, record_options);
   recorder->record();
@@ -673,7 +744,7 @@ TEST_F(RecordIntegrationTestFixture, write_split_callback_is_called)
 
   rosbag2_transport::RecordOptions record_options =
   {
-    false, false, false, false, {string_topic}, {}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format",
+    false, false, false, false, {string_topic}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format",
     10ms
   };
   auto recorder = std::make_shared<rosbag2_transport::Recorder>(

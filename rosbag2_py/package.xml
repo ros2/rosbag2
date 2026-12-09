@@ -14,12 +14,12 @@
   <author email="mabel@openrobotics.org">Mabel Zhang</author>
   <author email="jacob@openrobotics.org">Jacob Perron</author>
 
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
   <buildtool_depend>ament_cmake_ros</buildtool_depend>
   <buildtool_depend>ament_cmake_ros_core</buildtool_depend>
-  <buildtool_depend>ament_cmake_python</buildtool_depend>
 
-  <build_depend>python3-dev</build_depend>
   <build_depend>pybind11-dev</build_depend>
+  <build_depend>python3-dev</build_depend>
 
   <depend>rosbag2_compression</depend>
   <depend>rosbag2_cpp</depend>
@@ -36,9 +36,9 @@
   <test_depend>rosbag2_compression_zstd</test_depend>
   <test_depend>rosbag2_storage_default_plugins</test_depend>
   <test_depend>rosbag2_test_common</test_depend>
+  <test_depend>rosbag2_test_msgdefs</test_depend>
   <test_depend>rosidl_runtime_py</test_depend>
   <test_depend>std_msgs</test_depend>
-  <test_depend>rosbag2_test_msgdefs</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
