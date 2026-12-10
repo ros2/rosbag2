@@ -597,21 +597,33 @@ void validate_acceptable_buffer_backends(const std::string & acceptable_buffer_b
   }
 
   // Backends are identified by their backend type name (for example "cuda"), which is what the
-  // RMW matches against, not by their plugin class name.
+  // RMW matches against. Plugins only declare a class name, so reading the type means creating
+  // the backend. Plugins whose class name matches a requested name are tried first (the type
+  // usually equals the class name), and no more are created once every requested name is found.
+  std::vector<std::string> missing = rcpputils::split(acceptable_buffer_backends, ',', true);
   rosidl_buffer_backend_registry::BufferBackendRegistry registry;
+  auto class_names = registry.get_backend_names();
+  std::stable_partition(
+    class_names.begin(), class_names.end(), [&missing](const std::string & class_name) {
+      return std::find(missing.begin(), missing.end(), class_name) != missing.end();
+    });
   std::vector<std::string> installed{"cpu"};
-  for (const auto & class_name : registry.get_backend_names()) {
+  for (const auto & class_name : class_names) {
+    if (missing.empty()) {
+      break;
+    }
     auto backend = registry.create_backend_instance(class_name);
     if (backend) {
       installed.push_back(backend->get_backend_type());
+      missing.erase(
+        std::remove(missing.begin(), missing.end(), installed.back()), missing.end());
     }
   }
-  for (const auto & name : rcpputils::split(acceptable_buffer_backends, ',', true)) {
-    if (std::find(installed.begin(), installed.end(), name) == installed.end()) {
-      throw std::invalid_argument(
-              "Buffer backend '" + name + "' specified in acceptable_buffer_backends is not "
-              "installed. Available backends: " + rcpputils::join(installed, ", ") + ", or 'any'.");
-    }
+  if (!missing.empty()) {
+    throw std::invalid_argument(
+            "Buffer backend '" + missing.front() + "' specified in acceptable_buffer_backends "
+            "is not installed. Available backends: " + rcpputils::join(installed, ", ") +
+            ", or 'any'.");
   }
 }
 }  // namespace
