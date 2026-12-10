@@ -2,6 +2,15 @@
 Changelog for package rosbag2_storage
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.36.0 (2026-12-10)
+-------------------
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* removed deprecated API (`#2427 <https://github.com/ros2/rosbag2/issues/2427>`_)
+* Load storage plugins as managed instances (`#2574 <https://github.com/ros2/rosbag2/issues/2574>`_)
+* Tolerate bag metadata written by newer rosbag2 versions (`#2554 <https://github.com/ros2/rosbag2/issues/2554>`_)
+* Fix memory leak in test_qos AdaptiveQoSTest fixture (`#2552 <https://github.com/ros2/rosbag2/issues/2552>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette, Jose Luis Blanco-Claraco, Michael Carroll
+
 0.35.1 (2026-11-03)
 -------------------
 * Include what you use (`#2498 <https://github.com/ros2/rosbag2/issues/2498>`_)

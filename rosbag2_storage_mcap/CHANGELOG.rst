@@ -2,6 +2,13 @@
 Changelog for package rosbag2_storage_mcap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.36.0 (2026-12-10)
+-------------------
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* removed deprecated API (`#2427 <https://github.com/ros2/rosbag2/issues/2427>`_)
+* Remove dead EOL-distro compatibility code from rosbag2_storage_mcap (`#2570 <https://github.com/ros2/rosbag2/issues/2570>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette, Christophe Bedard
+
 0.35.1 (2026-11-03)
 -------------------
 * Update mcap_vendor to mcap 2.2.0. (`#2538 <https://github.com/ros2/rosbag2/issues/2538>`_)

@@ -2,6 +2,12 @@
 Changelog for package rosbag2_examples_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.36.0 (2026-12-10)
+-------------------
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* Remove deprecated rosbag2_py Reader.read_next() (`#2572 <https://github.com/ros2/rosbag2/issues/2572>`_)
+* Contributors: Chris Lalancette, Christophe Bedard
+
 0.35.1 (2026-11-03)
 -------------------
 * Remove unused args argument from main() in rosbag2_examples_py (`#2520 <https://github.com/ros2/rosbag2/issues/2520>`_)

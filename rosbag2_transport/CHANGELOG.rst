@@ -2,6 +2,15 @@
 Changelog for package rosbag2_transport
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.36.0 (2026-12-10)
+-------------------
+* Make Player and Recorder `rosbag2` components, with clean shutdown on Windows (`#2593 <https://github.com/ros2/rosbag2/issues/2593>`_)
+* Wait for topic discovery to exit before closing the rosbag2 writer (`#2589 <https://github.com/ros2/rosbag2/issues/2589>`_)
+* Fix placement of thread-safety annotation in LockedPriorityQueue (`#2582 <https://github.com/ros2/rosbag2/issues/2582>`_)
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* removed deprecated API (`#2427 <https://github.com/ros2/rosbag2/issues/2427>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette, Michael Carroll, Patrick Roncagliolo, Verse Zhang
+
 0.35.1 (2026-11-03)
 -------------------
 * Add deferred-start Recorder constructor (`#2546 <https://github.com/ros2/rosbag2/issues/2546>`_)
