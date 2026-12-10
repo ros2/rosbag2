@@ -2061,7 +2061,12 @@ void RecorderImpl::read_static_topics() noexcept
 // Recorder public interface
 
 Recorder::Recorder(const rclcpp::NodeOptions & node_options)
-: Recorder("rosbag2_recorder", node_options) {}
+: Recorder("rosbag2_recorder", node_options)
+{
+  RCLCPP_WARN(this->get_logger(),
+    "The rosbag2_transport::Recorder composable node is deprecated."
+    " Please use rosbag2::Recorder instead");
+}
 
 Recorder::Recorder(
   const std::string & node_name,
@@ -2304,6 +2309,27 @@ void Recorder::stop_discovery()
 }  // namespace rosbag2_transport
 
 #include "rclcpp_components/register_node_macro.hpp"
+
+namespace rclcpp_components
+{
+// Create the deprecated rosbag2_transport::Recorder component without the deprecated
+// Recorder(const rclcpp::NodeOptions &) constructor, which the generic NodeFactoryTemplate uses.
+// The specialization keeps the class_loader name used to look up the component.
+template<>
+class NodeFactoryTemplate<rosbag2_transport::Recorder>: public NodeFactory
+{
+public:
+  NodeInstanceWrapper create_node_instance(const rclcpp::NodeOptions & options) override
+  {
+    auto node = std::make_shared<rosbag2_transport::Recorder>("rosbag2_recorder", options);
+    RCLCPP_WARN(node->get_logger(),
+      "The rosbag2_transport::Recorder composable node is deprecated."
+      " Please use rosbag2::Recorder instead");
+    return NodeInstanceWrapper(
+      node, std::bind(&rosbag2_transport::Recorder::get_node_base_interface, node));
+  }
+};
+}  // namespace rclcpp_components
 
 // Register the component with class_loader.
 // This acts as a sort of entry point, allowing the component to be

@@ -255,7 +255,23 @@ TEST_P(ComposableRecorderTests, recorder_can_defer_recording_until_record_is_cal
 
 TEST_P(ComposableRecorderTests, recorder_node_options_constructor_starts_recording)
 {
-  auto recorder = std::make_shared<rosbag2_transport::Recorder>(recorder_node_options());
+  // Test of the deprecated Recorder(const rclcpp::NodeOptions &) constructor.
+  // Called directly instead of through std::make_shared, so that the deprecation warning is
+  // raised, and suppressed, here and not in the standard library.
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#else
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+  std::shared_ptr<rosbag2_transport::Recorder> recorder(
+    new rosbag2_transport::Recorder(recorder_node_options()));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#else
+#pragma GCC diagnostic pop
+#endif
 
   EXPECT_STREQ(recorder->get_name(), "rosbag2_recorder");
   EXPECT_TRUE(fs::is_directory(root_bag_path_));
