@@ -2,6 +2,11 @@
 Changelog for package rosbag2_performance_benchmarking_msgs
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.36.0 (2026-12-10)
+-------------------
+* Shorten benchmark message Python typesupport object paths (`#2540 <https://github.com/ros2/rosbag2/issues/2540>`_)
+* Contributors: TinyGeek
+
 0.35.1 (2026-11-03)
 -------------------
 * Use the SPDX identifier Apache-2.0 in license declarations (`#2508 <https://github.com/ros2/rosbag2/issues/2508>`_)

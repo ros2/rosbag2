@@ -2,6 +2,13 @@
 Changelog for package rosbag2_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.36.0 (2026-12-10)
+-------------------
+* Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)
+* removed deprecated API (`#2427 <https://github.com/ros2/rosbag2/issues/2427>`_)
+* Remove deprecated rosbag2_py Reader.read_next() (`#2572 <https://github.com/ros2/rosbag2/issues/2572>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette, Christophe Bedard
+
 0.35.1 (2026-11-03)
 -------------------
 * Add output URI override to ros2 bag convert (`#2529 <https://github.com/ros2/rosbag2/issues/2529>`_)

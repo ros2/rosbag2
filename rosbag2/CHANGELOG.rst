@@ -2,6 +2,11 @@
 Changelog for package rosbag2
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.36.0 (2026-12-10)
+-------------------
+* Make Player and Recorder `rosbag2` components, with clean shutdown on Windows (`#2593 <https://github.com/ros2/rosbag2/issues/2593>`_)
+* Contributors: Alejandro Hernández Cordero, Michael Carroll, Patrick Roncagliolo
+
 0.35.1 (2026-11-03)
 -------------------
 * Use the SPDX identifier Apache-2.0 in license declarations (`#2508 <https://github.com/ros2/rosbag2/issues/2508>`_)
