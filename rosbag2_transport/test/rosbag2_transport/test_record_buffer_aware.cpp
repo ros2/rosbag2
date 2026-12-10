@@ -14,12 +14,17 @@
 
 #include <gmock/gmock.h>
 
+#include <atomic>
 #include <chrono>
+#include <cstdarg>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -31,6 +36,7 @@
 #include "rclcpp/serialized_message.hpp"
 #include "rclcpp/typesupport_helpers.hpp"
 #include "rcpputils/scope_exit.hpp"
+#include "rcutils/logging.h"
 #include "rosbag2_cpp/writer.hpp"
 #include "rosbag2_storage/serialized_bag_message.hpp"
 #include "rosbag2_test_common/publication_manager.hpp"
@@ -372,31 +378,75 @@ TEST_F(RecordIntegrationTestFixture, buffer_aware_topics_without_a_backend_fails
 namespace
 {
 /// A minimal non-CPU buffer implementation, to reproduce what a buffer backend delivers when the
-/// payload of a message could not be imported in time: a non-CPU buffer with no elements.
+/// payload of a message could not be imported in time (a non-CPU buffer with no elements), and a
+/// device-to-host copy that fails.
 class FakeBackendBufferImpl : public rosidl::BufferImplBase<uint8_t>
 {
 public:
-  explicit FakeBackendBufferImpl(size_t size)
-  : size_(size) {}
+  explicit FakeBackendBufferImpl(size_t size, bool copy_throws = false)
+  : size_(size), copy_throws_(copy_throws) {}
   std::string get_backend_type() const override {return "fake";}
   size_t size() const override {return size_;}
   std::unique_ptr<rosidl::BufferImplBase<uint8_t>> to_cpu() const override
   {
-    return std::make_unique<rosidl::CpuBufferImpl<uint8_t>>();
+    if (copy_throws_) {
+      throw std::runtime_error("fake device-to-host copy failed");
+    }
+    auto cpu = std::make_unique<rosidl::CpuBufferImpl<uint8_t>>();
+    cpu->get_storage().resize(size_);
+    return cpu;
   }
   std::unique_ptr<rosidl::BufferImplBase<uint8_t>> clone() const override
   {
-    return std::make_unique<FakeBackendBufferImpl>(size_);
+    return std::make_unique<FakeBackendBufferImpl>(size_, copy_throws_);
   }
 
 private:
   size_t size_;
+  bool copy_throws_;
 };
 
-rosidl::Buffer<uint8_t> fake_backend_buffer(size_t size)
+rosidl::Buffer<uint8_t> fake_backend_buffer(size_t size, bool copy_throws = false)
 {
-  return rosidl::Buffer<uint8_t>(std::make_unique<FakeBackendBufferImpl>(size));
+  return rosidl::Buffer<uint8_t>(std::make_unique<FakeBackendBufferImpl>(size, copy_throws));
 }
+
+/// A BufferAwareSubscription on test_msgs/msg/UnboundedSequences that counts what it reports.
+struct CountingSubscription
+{
+  explicit CountingSubscription(const std::string & topic, bool record = true)
+  : node(std::make_shared<rclcpp::Node>("buffer_aware_subscription_test_node")),
+    accept(record)
+  {
+    subscription = std::make_shared<rosbag2_transport::BufferAwareSubscription>(
+      node->get_node_base_interface().get(), topic, "test_msgs/msg/UnboundedSequences",
+      rclcpp::QoS(10), rclcpp::SubscriptionOptions(),
+      [this](std::shared_ptr<const rclcpp::SerializedMessage>, const rclcpp::MessageInfo &) {
+        ++delivered;
+      },
+      [this](const rclcpp::MessageInfo &) {
+        ++received;
+        return accept.load();
+      },
+      [this]() {++lost;});
+  }
+
+  /// Handle a message whose uint8_values buffer is the given one.
+  void handle(rosidl::Buffer<uint8_t> buffer)
+  {
+    auto message = subscription->create_message();
+    static_cast<test_msgs::msg::UnboundedSequences *>(message.get())->uint8_values =
+      std::move(buffer);
+    subscription->handle_message(message, rclcpp::MessageInfo());
+  }
+
+  std::shared_ptr<rclcpp::Node> node;
+  std::shared_ptr<rosbag2_transport::BufferAwareSubscription> subscription;
+  std::atomic<bool> accept;
+  std::atomic<size_t> received{0};
+  std::atomic<size_t> delivered{0};
+  std::atomic<size_t> lost{0};
+};
 }  // namespace
 
 TEST(stale_buffer_detection, only_an_empty_non_cpu_buffer_is_stale)
@@ -424,39 +474,145 @@ TEST(stale_buffer_detection, only_an_empty_non_cpu_buffer_is_stale)
   EXPECT_FALSE(message_has_stale_buffer(&message, nullptr));
 }
 
-// A message whose backend buffer arrived empty must be dropped and counted, never passed on.
+// A message whose backend buffer arrived empty must be dropped and counted, never passed on, while
+// an empty CPU buffer (how an intact empty buffer arrives) is recorded. on_receive still sees a
+// dropped message, so timestamp-based requests keep working.
 TEST_F(RecordIntegrationTestFixture, stale_backend_message_is_dropped_and_reported)
 {
-  auto node = std::make_shared<rclcpp::Node>("stale_buffer_test_node");
-  size_t delivered = 0;
-  uint64_t reported_total = 0;
-  size_t reported_calls = 0;
+  CountingSubscription sub("/stale_topic");
+
+  sub.handle(fake_backend_buffer(0));
+  EXPECT_EQ(1u, sub.received);
+  EXPECT_EQ(0u, sub.delivered);
+  EXPECT_EQ(1u, sub.lost);
+  EXPECT_EQ(1u, sub.subscription->messages_lost());
+
+  sub.handle(rosidl::Buffer<uint8_t>(std::vector<uint8_t>{1, 2, 3}));
+  EXPECT_EQ(1u, sub.delivered);
+
+  sub.handle(rosidl::Buffer<uint8_t>());
+  EXPECT_EQ(3u, sub.received);
+  EXPECT_EQ(2u, sub.delivered);
+  EXPECT_EQ(1u, sub.lost);
+}
+
+// A device-to-host copy that throws must not escape handle_message, which would end the executor
+// thread. The message is counted as lost and later messages are still recorded.
+TEST_F(RecordIntegrationTestFixture, serialization_failure_is_reported_as_lost)
+{
+  CountingSubscription sub("/failing_topic");
+
+  EXPECT_NO_THROW(sub.handle(fake_backend_buffer(5, true)));
+  EXPECT_EQ(0u, sub.delivered);
+  EXPECT_EQ(1u, sub.lost);
+
+  sub.handle(rosidl::Buffer<uint8_t>(std::vector<uint8_t>{1, 2, 3}));
+  EXPECT_EQ(1u, sub.delivered);
+  EXPECT_EQ(1u, sub.lost);
+}
+
+namespace
+{
+std::vector<std::string> g_captured_warnings;
+
+void capture_warnings(
+  const rcutils_log_location_t *, int severity, const char *, rcutils_time_point_value_t,
+  const char * format, va_list * args)
+{
+  if (severity == RCUTILS_LOG_SEVERITY_WARN) {
+    char buffer[1024];
+    va_list args_copy;
+    va_copy(args_copy, *args);
+    vsnprintf(buffer, sizeof(buffer), format, args_copy);
+    va_end(args_copy);
+    g_captured_warnings.emplace_back(buffer);
+  }
+}
+}  // namespace
+
+// Each subscription logs its first lost message for each cause, so a warning for one topic or
+// cause never hides another. Repeats within the throttle period are only counted.
+TEST_F(RecordIntegrationTestFixture, lost_message_warnings_are_throttled_per_topic_and_cause)
+{
+  CountingSubscription first("/first_lossy_topic");
+  CountingSubscription second("/second_lossy_topic");
+  const auto previous_handler = rcutils_logging_get_output_handler();
+  g_captured_warnings.clear();
+  rcutils_logging_set_output_handler(capture_warnings);
+  auto restore_handler = rcpputils::make_scope_exit(
+    [previous_handler]() {rcutils_logging_set_output_handler(previous_handler);});
+
+  first.handle(fake_backend_buffer(0));
+  first.handle(fake_backend_buffer(0));
+  first.handle(fake_backend_buffer(5, true));
+  second.handle(fake_backend_buffer(0));
+  rcutils_logging_set_output_handler(previous_handler);
+
+  EXPECT_EQ(3u, first.lost);
+  EXPECT_EQ(1u, second.lost);
+  ASSERT_THAT(g_captured_warnings, SizeIs(3));
+  EXPECT_THAT(g_captured_warnings[0], HasSubstr("'/first_lossy_topic' because its buffer"));
+  // The error text depends on the RMW: Fast DDS and Zenoh call the failing copy, while CycloneDDS
+  // refuses to serialize any non-CPU buffer.
+  EXPECT_THAT(g_captured_warnings[1], HasSubstr("'/first_lossy_topic' because it could not be"));
+  EXPECT_THAT(g_captured_warnings[2], HasSubstr("'/second_lossy_topic' because its buffer"));
+}
+
+// When on_receive declines a message (the recorder is paused), it is not serialized at all: a
+// copy that would throw is never attempted, and nothing is reported.
+TEST_F(RecordIntegrationTestFixture, declined_message_is_not_serialized)
+{
+  CountingSubscription sub("/paused_topic", false);
+
+  sub.handle(fake_backend_buffer(5, true));
+  EXPECT_EQ(1u, sub.received);
+  EXPECT_EQ(0u, sub.delivered);
+  EXPECT_EQ(0u, sub.lost);
+}
+
+// disable_callbacks() stops message handling, as the recorder needs before closing the bag, and
+// enable_callbacks() resumes it.
+TEST_F(RecordIntegrationTestFixture, disabled_subscription_ignores_messages)
+{
+  CountingSubscription sub("/disabled_topic");
+
+  sub.subscription->disable_callbacks();
+  sub.handle(rosidl::Buffer<uint8_t>(std::vector<uint8_t>{1, 2, 3}));
+  sub.handle(fake_backend_buffer(0));
+  EXPECT_EQ(0u, sub.received);
+  EXPECT_EQ(0u, sub.delivered);
+  EXPECT_EQ(0u, sub.lost);
+
+  sub.subscription->enable_callbacks();
+  sub.handle(rosidl::Buffer<uint8_t>(std::vector<uint8_t>{1, 2, 3}));
+  EXPECT_EQ(1u, sub.delivered);
+}
+
+// disable_callbacks() must wait for a message that is being handled, so that the recorder cannot
+// close the bag while that message is still being written.
+TEST_F(RecordIntegrationTestFixture, disable_callbacks_waits_for_message_in_progress)
+{
+  auto node = std::make_shared<rclcpp::Node>("buffer_aware_disable_test_node");
+  std::promise<void> entered;
+  std::promise<void> release;
+  auto release_future = release.get_future().share();
   auto subscription = std::make_shared<rosbag2_transport::BufferAwareSubscription>(
-    node->get_node_base_interface().get(), "/stale_topic", "test_msgs/msg/UnboundedSequences",
-    rclcpp::QoS(10), rclcpp::SubscriptionOptions(),
+    node->get_node_base_interface().get(), "/in_progress_topic",
+    "test_msgs/msg/UnboundedSequences", rclcpp::QoS(10), rclcpp::SubscriptionOptions(),
     [&](std::shared_ptr<const rclcpp::SerializedMessage>, const rclcpp::MessageInfo &) {
-      ++delivered;
-    },
-    [&](uint64_t total) {
-      reported_total = total;
-      ++reported_calls;
+      entered.set_value();
+      release_future.wait();
     });
-  rclcpp::MessageInfo message_info;
 
-  auto stale = subscription->create_message();
-  static_cast<test_msgs::msg::UnboundedSequences *>(stale.get())->uint8_values =
-    fake_backend_buffer(0);
-  subscription->handle_message(stale, message_info);
-  EXPECT_EQ(0u, delivered);
-  EXPECT_EQ(1u, reported_calls);
-  EXPECT_EQ(1u, reported_total);
-  EXPECT_EQ(1u, subscription->stale_messages_dropped());
+  auto message = subscription->create_message();
+  std::thread handler([&]() {subscription->handle_message(message, rclcpp::MessageInfo());});
+  entered.get_future().wait();
 
-  auto intact = subscription->create_message();
-  static_cast<test_msgs::msg::UnboundedSequences *>(intact.get())->uint8_values =
-    std::vector<uint8_t>{1, 2, 3};
-  subscription->handle_message(intact, message_info);
-  EXPECT_EQ(1u, delivered);
-  EXPECT_EQ(1u, reported_calls);
-  EXPECT_EQ(1u, subscription->stale_messages_dropped());
+  auto disabled = std::async(std::launch::async, [&]() {subscription->disable_callbacks();});
+  EXPECT_EQ(std::future_status::timeout, disabled.wait_for(std::chrono::milliseconds(200)))
+    << "disable_callbacks() returned while a message was still being handled";
+
+  release.set_value();
+  handler.join();
+  EXPECT_EQ(std::future_status::ready, disabled.wait_for(std::chrono::seconds(5)));
 }

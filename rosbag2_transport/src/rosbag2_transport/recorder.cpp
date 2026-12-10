@@ -1941,10 +1941,8 @@ RecorderImpl::create_subscription(
       on_messages_lost_in_transport(topic_name, msgs_lost_info);
     };
 
-  auto subscription_callback =
-    [this, topic_name, topic_type](std::shared_ptr<const rclcpp::SerializedMessage> message,
-    const rclcpp::MessageInfo & mi)
-    {
+  // Publish and receive timestamps of a message, as stored in the bag.
+  auto get_timestamps = [this](const rclcpp::MessageInfo & mi) {
       rcutils_time_point_value_t recv_timestamp{0};
       rcutils_time_point_value_t send_timestamp{0};
 #ifdef _WIN32
@@ -1968,37 +1966,84 @@ RecorderImpl::create_subscription(
       }
       send_timestamp = mi.get_rmw_message_info().source_timestamp;
 #endif
+      return std::make_pair(send_timestamp, recv_timestamp);
+    };
+  // Track a received message for timestamp-based resume and split requests. Returns whether the
+  // message should be written, which is false while recording is paused.
+  auto on_message_received =
+    [this, topic_name](rcutils_time_point_value_t send_timestamp,
+    rcutils_time_point_value_t recv_timestamp) {
       last_seen_timestamps_.update(topic_name, send_timestamp, recv_timestamp);
       handle_pending_resume_request(topic_name, send_timestamp, recv_timestamp);
+      return !paused_.load();
+    };
+  auto write_serialized_message =
+    [this, topic_name, topic_type](std::shared_ptr<const rclcpp::SerializedMessage> message,
+    rcutils_time_point_value_t send_timestamp, rcutils_time_point_value_t recv_timestamp) {
+      writer_->write(std::move(message), topic_name, topic_type, recv_timestamp, send_timestamp);
+      // Handle pending bag split request if it is existing
+      handle_pending_bag_split_request(topic_name, send_timestamp, recv_timestamp);
+    };
 
-      if (!paused_.load()) {
-        writer_->write(std::move(message), topic_name, topic_type, recv_timestamp, send_timestamp);
-        // Handle pending bag split request if it is existing
-        handle_pending_bag_split_request(topic_name, send_timestamp, recv_timestamp);
+  auto subscription_callback =
+    [get_timestamps, on_message_received, write_serialized_message](
+    std::shared_ptr<const rclcpp::SerializedMessage> message, const rclcpp::MessageInfo & mi)
+    {
+      const auto [send_timestamp, recv_timestamp] = get_timestamps(mi);
+      if (on_message_received(send_timestamp, recv_timestamp)) {
+        write_serialized_message(std::move(message), send_timestamp, recv_timestamp);
       }
     };
 
-  if (!should_use_buffer_aware_subscription(topic_name, topic_type)) {
-    return node->create_generic_subscription(
-      topic_name, topic_type, qos, subscription_callback, sub_options);
+  if (should_use_buffer_aware_subscription(topic_name, topic_type)) {
+    // A non-CPU buffer backend is accepted: receive the backend buffer through the typed path and
+    // serialize it here, instead of making each publisher convert it to CPU memory in publish().
+    // (A generic subscription cannot be used: serialized takes of backend messages are rejected.)
+    auto buffer_aware_options = sub_options;
+    buffer_aware_options.acceptable_buffer_backends = record_options_.acceptable_buffer_backends;
+    // Timestamps of the message being handled. BufferAwareSubscription calls on_receive and then
+    // the callback for the same message, never interleaved with another message of the topic.
+    auto timestamps = std::make_shared<std::pair<rcutils_time_point_value_t,
+        rcutils_time_point_value_t>>();
+    try {
+      auto subscription = std::make_shared<BufferAwareSubscription>(
+        node->get_node_base_interface().get(), topic_name, topic_type, qos,
+        buffer_aware_options,
+        [this, timestamps, write_serialized_message](
+          std::shared_ptr<const rclcpp::SerializedMessage> message, const rclcpp::MessageInfo &)
+        {
+          // Recording may have been paused while the message was serialized.
+          if (!paused_.load()) {
+            write_serialized_message(std::move(message), timestamps->first, timestamps->second);
+          }
+        },
+        // Runs before serializing, so a paused recorder skips the device-to-host copy, and also
+        // for messages that are then lost, so timestamp-based requests still see them.
+        [timestamps, get_timestamps, on_message_received](const rclcpp::MessageInfo & mi) {
+          *timestamps = get_timestamps(mi);
+          return on_message_received(timestamps->first, timestamps->second);
+        },
+        // The message reached the recorder but its payload could not be recorded, so it counts as
+        // lost in the recorder, not on the transport layer.
+        [this, topic_name]() {
+          event_notifier_->on_messages_lost_in_recorder({{topic_name, 1}});
+        });
+      node->get_node_topics_interface()->add_subscription(
+        subscription, buffer_aware_options.callback_group);
+      return subscription;
+    } catch (const std::exception & e) {
+      // For example if the RMW rejects the requested backends. A generic subscription still
+      // records the topic, with its publishers converting buffers to CPU memory as without this
+      // feature. Failing here would end topic discovery and leave later topics unrecorded.
+      RCLCPP_ERROR_STREAM(
+        node->get_logger(),
+        "Could not create a buffer-aware subscription for topic '" << topic_name << "' (" <<
+          e.what() << "). Recording it with a generic subscription instead.");
+    }
   }
 
-  // A non-CPU buffer backend is accepted: receive the backend buffer through the typed path and
-  // serialize it here, instead of making each publisher convert it to CPU memory in publish().
-  // (A generic subscription cannot be used: serialized takes of backend messages are rejected.)
-  sub_options.acceptable_buffer_backends = record_options_.acceptable_buffer_backends;
-  auto subscription = std::make_shared<BufferAwareSubscription>(
-    node->get_node_base_interface().get(), topic_name, topic_type, qos, sub_options,
-    subscription_callback,
-    [this, topic_name](uint64_t total_dropped) {
-      // Count a dropped stale message as lost, so it appears in the lost-message statistics.
-      rclcpp::QOSMessageLostInfo lost_info{};
-      lost_info.total_count = static_cast<int32_t>(total_dropped);
-      lost_info.total_count_change = 1;
-      on_messages_lost_in_transport(topic_name, lost_info);
-    });
-  node->get_node_topics_interface()->add_subscription(subscription, sub_options.callback_group);
-  return subscription;
+  return node->create_generic_subscription(
+    topic_name, topic_type, qos, subscription_callback, sub_options);
 }
 
 std::vector<rclcpp::QoS> RecorderImpl::offered_qos_profiles_for_topic(

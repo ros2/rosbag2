@@ -194,8 +194,13 @@ Limitations:
 * The conversion runs on the recorder's executor thread. Under heavy load (for example several 4K
   streams at 30 Hz) the recorder can fall behind.
 * Backends may recycle a buffer shortly after publishing it. A message whose backend buffer is
-  already gone when the recorder receives it is dropped, counted as a lost message and reported with
-  a throttled warning, instead of writing an empty payload into the bag.
+  already gone when the recorder receives it is dropped, counted as lost in the recorder and
+  reported with a throttled warning, instead of writing an empty payload into the bag. A message
+  that cannot be serialized is handled the same way. This relies on backends sending an empty
+  buffer in CPU format, as the CUDA and QC backends do, so that an empty non-CPU buffer can only
+  mean a failed import.
+* If the buffer-aware subscription for a topic cannot be created, for example because the RMW
+  rejects the requested backends, the topic is recorded with a generic subscription instead.
 
 #### Recording with compression
 

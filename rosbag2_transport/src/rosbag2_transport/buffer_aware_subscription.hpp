@@ -16,13 +16,15 @@
 #define ROSBAG2_TRANSPORT__BUFFER_AWARE_SUBSCRIPTION_HPP_
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
-#include "rclcpp/clock.hpp"
 #include "rclcpp/exceptions.hpp"
 #include "rclcpp/logging.hpp"
 #include "rclcpp/serialized_message.hpp"
@@ -78,10 +80,14 @@ inline bool is_nested_message(
 ///
 /// A buffer backend can lose the payload of a message that a subscriber is too slow to import:
 /// the CUDA backend, for example, recycles a block 100 ms after publishing, and a subscriber that
-/// imports it later gets an empty buffer but the message is still delivered. A non-CPU buffer
-/// of size zero never occurs for a payload that arrived intact, whereas an empty CPU buffer is a
-/// legitimate empty array, so only non-CPU buffers count. Takes the message and the introspection
-/// members of its type.
+/// imports it later gets an empty buffer but the message is still delivered. rosidl::Buffer has
+/// no way to report a failed import, so this relies on what the existing backends do:
+///  - A failed import returns an empty buffer of the backend's type (CUDA and QC backends).
+///  - An empty buffer is never sent as a backend descriptor. It has no device memory, so the
+///    backend refuses to export it, and the RMW serializes it as a CPU array instead. An intact
+///    empty buffer therefore arrives as an empty CPU buffer, which is a legitimate empty array.
+/// A backend that did export empty buffers would have those messages dropped and counted as lost.
+/// Takes the message and the introspection members of its type.
 inline bool message_has_stale_buffer(
   const void * message,
   const rosidl_typesupport_introspection_cpp::MessageMembers * members)
@@ -127,13 +133,23 @@ inline bool message_has_stale_buffer(
 /// descriptor. Taking the message as a type-erased ROS message (allocated from introspection
 /// metadata) and serializing it here lets the publisher skip its CPU conversion and send, and
 /// moves the device-to-host copy onto the thread running this subscription.
+///
+/// For each message taken, handle_message() calls, in order and never interleaved with another
+/// message of this subscription:
+///  1. on_receive, for every message, including one that is then dropped. Returning false skips
+///     the message without serializing it (for example while recording is paused).
+///  2. Either callback with the serialized message, or on_lost if the message could not be
+///     recorded: its backend buffer arrived empty, or serializing it failed or threw.
 class BufferAwareSubscription : public rclcpp::SubscriptionBase
 {
 public:
+  /// Called with each serialized message.
   using Callback = std::function<void (
         std::shared_ptr<const rclcpp::SerializedMessage>, const rclcpp::MessageInfo &)>;
-  /// Called with the running total each time a message is dropped because a buffer was stale.
-  using StaleMessageCallback = std::function<void (uint64_t)>;
+  /// Called first for every message taken. Returns whether to serialize and record it.
+  using ReceiveCallback = std::function<bool (const rclcpp::MessageInfo &)>;
+  /// Called once for each message that could not be recorded.
+  using LostMessageCallback = std::function<void ()>;
 
   BufferAwareSubscription(
     rclcpp::node_interfaces::NodeBaseInterface * node_base,
@@ -142,19 +158,51 @@ public:
     const rclcpp::QoS & qos,
     const rclcpp::SubscriptionOptions & options,
     Callback callback,
-    StaleMessageCallback on_stale_message = nullptr)
+    ReceiveCallback on_receive = nullptr,
+    LostMessageCallback on_lost = nullptr)
   : BufferAwareSubscription(
       node_base, load_type_supports(topic_type), topic_name, qos, options, std::move(callback),
-      std::move(on_stale_message))
+      std::move(on_receive), std::move(on_lost))
   {}
 
-  /// Number of messages dropped because a backend buffer arrived empty (stale).
-  uint64_t stale_messages_dropped() const
+  /// Number of messages that could not be recorded, for any reason.
+  uint64_t messages_lost() const
   {
-    return stale_messages_dropped_.load();
+    return messages_lost_.load();
   }
 
   ~BufferAwareSubscription() override = default;
+
+  /// Stop handling messages, and wait for a message being handled to finish. After this returns,
+  /// no callback of this subscription runs until enable_callbacks() is called. The recorder relies
+  /// on this before closing the bag.
+  void disable_callbacks() override
+  {
+    rclcpp::SubscriptionBase::disable_callbacks();
+    {
+      std::lock_guard<std::recursive_mutex> lock(handle_message_mutex_);
+      callbacks_disabled_.store(true);
+    }
+    for (const auto & [_, event_handler] : get_event_handlers()) {
+      if (event_handler) {
+        event_handler->disable();
+      }
+    }
+  }
+
+  void enable_callbacks() override
+  {
+    rclcpp::SubscriptionBase::enable_callbacks();
+    {
+      std::lock_guard<std::recursive_mutex> lock(handle_message_mutex_);
+      callbacks_disabled_.store(false);
+    }
+    for (const auto & [_, event_handler] : get_event_handlers()) {
+      if (event_handler) {
+        event_handler->enable();
+      }
+    }
+  }
 
   std::shared_ptr<void> create_message() override
   {
@@ -174,33 +222,41 @@ public:
   void handle_message(
     std::shared_ptr<void> & message, const rclcpp::MessageInfo & message_info) override
   {
-    // Never record a message whose backend buffer arrived empty: it would be written as a valid
-    // message with its payload silently missing. Drop it and report it as lost instead.
-    const auto * members =
-      static_cast<const rosidl_typesupport_introspection_cpp::MessageMembers *>(
-      type_supports_->introspection_ts->data);
-    if (message_has_stale_buffer(message.get(), members)) {
-      const uint64_t total = ++stale_messages_dropped_;
-      RCLCPP_WARN_THROTTLE(
-        rclcpp::get_logger("rosbag2_transport"), warn_clock_, 5000,
-        "Dropped messages on topic '%s' whose buffer backend payload arrived empty because the "
-        "recorder was too slow to import it (%lu dropped so far). Reduce the load on the "
-        "recorder or the number of buffer-aware topics.",
-        get_topic_name(), static_cast<unsigned long>(total));  // NOLINT(runtime/int)
-      if (on_stale_message_) {
-        on_stale_message_(total);
-      }
+    // Held for the whole message, so that disable_callbacks() waits for it to finish.
+    std::lock_guard<std::recursive_mutex> lock(handle_message_mutex_);
+    if (callbacks_disabled_.load()) {
       return;
     }
-    auto serialized = std::make_shared<rclcpp::SerializedMessage>(0);
-    const rmw_ret_t ret = rmw_serialize(
-      message.get(), type_supports_->rmw_ts, &serialized->get_rcl_serialized_message());
-    if (ret != RMW_RET_OK) {
-      RCLCPP_ERROR(
-        rclcpp::get_logger("rosbag2_transport"),
-        "Failed to serialize message received through a buffer backend: %s",
-        rmw_get_error_string().str);
-      rmw_reset_error();
+    if (on_receive_ && !on_receive_(message_info)) {
+      return;
+    }
+
+    std::shared_ptr<rclcpp::SerializedMessage> serialized;
+    // Serializing a non-CPU buffer runs the backend's device-to-host copy, which can throw. An
+    // exception escaping here would end the executor thread, and the bag would never be closed.
+    try {
+      // Never record a message whose backend buffer arrived empty: it would be written as a valid
+      // message with its payload silently missing. Drop it and report it as lost instead.
+      const auto * members =
+        static_cast<const rosidl_typesupport_introspection_cpp::MessageMembers *>(
+        type_supports_->introspection_ts->data);
+      if (message_has_stale_buffer(message.get(), members)) {
+        report_lost(
+          stale_warning_,
+          "its buffer backend payload arrived empty: the recorder was too slow to import it. "
+          "Reduce the load on the recorder or the number of buffer-aware topics");
+        return;
+      }
+      serialized = std::make_shared<rclcpp::SerializedMessage>(0);
+      const rmw_ret_t ret = rmw_serialize(
+        message.get(), type_supports_->rmw_ts, &serialized->get_rcl_serialized_message());
+      if (ret != RMW_RET_OK) {
+        const std::string error = rmw_get_error_string().str;
+        rmw_reset_error();
+        throw std::runtime_error(error);
+      }
+    } catch (const std::exception & e) {
+      report_lost(error_warning_, std::string("it could not be serialized: ") + e.what());
       return;
     }
     callback_(serialized, message_info);
@@ -294,7 +350,8 @@ private:
     const rclcpp::QoS & qos,
     const rclcpp::SubscriptionOptions & options,
     Callback callback,
-    StaleMessageCallback on_stale_message)
+    ReceiveCallback on_receive,
+    LostMessageCallback on_lost)
   : rclcpp::SubscriptionBase(
       node_base,
       *type_supports->rmw_ts,
@@ -305,14 +362,48 @@ private:
       rclcpp::DeliveredMessageKind::ROS_MESSAGE),
     type_supports_(std::move(type_supports)),
     callback_(std::move(callback)),
-    on_stale_message_(std::move(on_stale_message))
+    on_receive_(std::move(on_receive)),
+    on_lost_(std::move(on_lost))
   {}
+
+  /// When a warning for one cause of lost messages was last logged by this subscription.
+  /// (RCLCPP_WARN_THROTTLE keeps one throttle per call site, shared by every subscription and
+  /// cause, so a warning for one topic would hide the warnings for all others.)
+  struct WarningThrottle
+  {
+    std::chrono::steady_clock::time_point last_logged{};
+    bool logged_once{false};
+  };
+
+  /// Count one lost message, report it, and log why at most every 5 s for each cause. Called with
+  /// handle_message_mutex_ held.
+  void report_lost(WarningThrottle & throttle, const std::string & reason)
+  {
+    const uint64_t total = ++messages_lost_;
+    const auto now = std::chrono::steady_clock::now();
+    if (!throttle.logged_once || now - throttle.last_logged >= std::chrono::seconds(5)) {
+      throttle.logged_once = true;
+      throttle.last_logged = now;
+      RCLCPP_WARN(
+        rclcpp::get_logger("rosbag2_transport"),
+        "Dropped a message on topic '%s' because %s (%lu lost so far)",
+        get_topic_name(), reason.c_str(),
+        static_cast<unsigned long>(total));  // NOLINT(runtime/int)
+    }
+    if (on_lost_) {
+      on_lost_();
+    }
+  }
 
   std::shared_ptr<TypeSupports> type_supports_;
   Callback callback_;
-  StaleMessageCallback on_stale_message_;
-  std::atomic<uint64_t> stale_messages_dropped_{0};
-  rclcpp::Clock warn_clock_{RCL_STEADY_TIME};
+  ReceiveCallback on_receive_;
+  LostMessageCallback on_lost_;
+  std::recursive_mutex handle_message_mutex_;
+  std::atomic<bool> callbacks_disabled_{false};
+  std::atomic<uint64_t> messages_lost_{0};
+  WarningThrottle stale_warning_;
+  WarningThrottle error_warning_;
 };
 
 }  // namespace rosbag2_transport
