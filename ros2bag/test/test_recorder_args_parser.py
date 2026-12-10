@@ -490,7 +490,7 @@ def test_recorder_buffer_aware_topics_requires_backend(test_arguments_parser):
     assert expected_output in error_str, ERROR_STRING_MSG.format(expected_output, error_str)
 
 
-@pytest.mark.parametrize('backends', ['', ' ', 'cpu ', 'cpu,cpu', ' , cpu,'])
+@pytest.mark.parametrize('backends', ['', ' ', 'cpu ', '\tcpu\t', 'cpu,cpu', ' , cpu,'])
 def test_recorder_buffer_aware_topics_rejects_cpu_only_spellings(test_arguments_parser, backends):
     """Test every spelling of a cpu-only backend list is rejected with --buffer-aware-topics."""
     output_path = RESOURCES_PATH / 'ros2bag_tmp_file'
