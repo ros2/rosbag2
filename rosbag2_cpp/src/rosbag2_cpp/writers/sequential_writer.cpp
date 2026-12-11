@@ -689,21 +689,29 @@ void SequentialWriter::delete_oldest_files_if_needed()
   // Delete the oldest files until we're under the bag file count limit
   while (metadata_.files.size() > storage_options_.max_bag_files) {
     const auto & oldest_file = metadata_.files.front();
-    const auto file_path = fs::path(base_folder_) / oldest_file.path;
+    // Use metadata_.relative_file_paths rather than oldest_file.path, since it holds the current
+    // on-disk name of the file. Derived writers may rename a file after it is closed, e.g. the
+    // SequentialCompressionWriter appends the compression extension.
+    const std::string oldest_file_relative_path = metadata_.relative_file_paths.front();
+    const auto file_path = fs::path(base_folder_) / oldest_file_relative_path;
 
-    // Delete file from filesystem
-    if (fs::exists(file_path)) {
-      const uint64_t file_size = fs::file_size(file_path);
+    // Delete file from filesystem.
+    // Note: Use the non-throwing overloads, because derived writers may remove the file from
+    // another thread at any time, e.g. after it has been compressed.
+    std::error_code ec;
+    const uint64_t file_size = fs::file_size(file_path, ec);
+    if (!ec) {
       const int64_t file_duration_ns = oldest_file.duration.count();
-      std::error_code ec;
       bool file_removed = fs::remove(file_path, ec);
-      if (!file_removed || ec) {
+      if (ec) {
         ROSBAG2_CPP_LOG_ERROR("Failed to delete oldest bagfile: %s. Error: %s",
                               file_path.generic_string().c_str(), ec.message().c_str());
         break;  // Keep file in tracking; retry on next split to avoid tight loop
       }
-      ROSBAG2_CPP_LOG_INFO("Deleted oldest bagfile: %s (%lu bytes, %ld ns)",
-                           oldest_file.path.c_str(), file_size, file_duration_ns);
+      if (file_removed) {
+        ROSBAG2_CPP_LOG_INFO("Deleted oldest bagfile: %s (%lu bytes, %ld ns)",
+                             oldest_file_relative_path.c_str(), file_size, file_duration_ns);
+      }
       remove_oldest_file_from_tracking();
     } else {
       ROSBAG2_CPP_LOG_ERROR("Oldest bagfile to delete not found: %s",
