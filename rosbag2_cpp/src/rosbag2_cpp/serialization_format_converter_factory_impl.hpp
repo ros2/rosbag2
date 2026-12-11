@@ -24,6 +24,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pluginlib/class_loader.hpp"
@@ -39,6 +40,55 @@ namespace rosbag2_cpp
 
 const char * converter_suffix = "_converter";
 
+// An instance created by pluginlib must not outlive the class loader that created it, but the
+// factory interface hands out std::unique_ptr with the default deleter, and those may outlive
+// the factory which owns the class loaders.
+// These proxies own the plugin together with its class loader and forward the calls.
+// Members are destroyed in reverse order, so the plugin goes away before the class loader.
+class DeserializerPluginProxy : public converter_interfaces::SerializationFormatDeserializer
+{
+public:
+  DeserializerPluginProxy(
+    std::shared_ptr<void> class_loader,
+    std::shared_ptr<converter_interfaces::SerializationFormatDeserializer> plugin)
+  : class_loader_(std::move(class_loader)), plugin_(std::move(plugin))
+  {}
+
+  void deserialize(
+    std::shared_ptr<const rosbag2_storage::SerializedBagMessage> serialized_message,
+    const rosidl_message_type_support_t * type_support,
+    std::shared_ptr<rosbag2_introspection_message_t> ros_message) override
+  {
+    plugin_->deserialize(std::move(serialized_message), type_support, std::move(ros_message));
+  }
+
+private:
+  std::shared_ptr<void> class_loader_;
+  std::shared_ptr<converter_interfaces::SerializationFormatDeserializer> plugin_;
+};
+
+class SerializerPluginProxy : public converter_interfaces::SerializationFormatSerializer
+{
+public:
+  SerializerPluginProxy(
+    std::shared_ptr<void> class_loader,
+    std::shared_ptr<converter_interfaces::SerializationFormatSerializer> plugin)
+  : class_loader_(std::move(class_loader)), plugin_(std::move(plugin))
+  {}
+
+  void serialize(
+    std::shared_ptr<const rosbag2_introspection_message_t> ros_message,
+    const rosidl_message_type_support_t * type_support,
+    std::shared_ptr<rosbag2_storage::SerializedBagMessage> serialized_message) override
+  {
+    plugin_->serialize(std::move(ros_message), type_support, std::move(serialized_message));
+  }
+
+private:
+  std::shared_ptr<void> class_loader_;
+  std::shared_ptr<converter_interfaces::SerializationFormatSerializer> plugin_;
+};
+
 class SerializationFormatConverterFactoryImpl
 {
 public:
@@ -46,7 +96,7 @@ public:
   {
     try {
       converter_class_loader_ =
-        std::make_unique<pluginlib::ClassLoader<
+        std::make_shared<pluginlib::ClassLoader<
             converter_interfaces::SerializationFormatConverter>>(
         "rosbag2_cpp",
         converter_interfaces::SerializationFormatConverter::get_base_class_name());
@@ -102,6 +152,22 @@ private:
            class_exists_in_deserializers == registered_interface_classes.end());
   }
 
+  static std::unique_ptr<converter_interfaces::SerializationFormatDeserializer>
+  make_proxy(
+    std::shared_ptr<void> class_loader,
+    std::shared_ptr<converter_interfaces::SerializationFormatDeserializer> plugin)
+  {
+    return std::make_unique<DeserializerPluginProxy>(std::move(class_loader), std::move(plugin));
+  }
+
+  static std::unique_ptr<converter_interfaces::SerializationFormatSerializer>
+  make_proxy(
+    std::shared_ptr<void> class_loader,
+    std::shared_ptr<converter_interfaces::SerializationFormatSerializer> plugin)
+  {
+    return std::make_unique<SerializerPluginProxy>(std::move(class_loader), std::move(plugin));
+  }
+
   template<typename SerializationFormatIface>
   std::unique_ptr<SerializationFormatIface>
   load_interface(
@@ -115,16 +181,16 @@ private:
         class_loader->getDeclaredClasses()))
     {
       try {
-        return std::unique_ptr<SerializationFormatIface>(
-          class_loader->createUnmanagedInstance(converter_id));
+        return make_proxy(class_loader, class_loader->createSharedInstance(converter_id));
       } catch (const std::runtime_error & ex) {
         (void) ex;
         // Plugin was not a SerializationFormatIface, try to load as SerializationFormatConverter.
       }
 
       try {
-        return std::unique_ptr<converter_interfaces::SerializationFormatConverter>(
-          converter_class_loader_->createUnmanagedInstance(converter_id));
+        std::shared_ptr<SerializationFormatIface> converter =
+          converter_class_loader_->createSharedInstance(converter_id);
+        return make_proxy(converter_class_loader_, std::move(converter));
       } catch (const std::runtime_error & ex) {
         ROSBAG2_CPP_LOG_ERROR_STREAM(
           "Unexpectedly unable to load instance of discovered converter interface: " <<
@@ -143,7 +209,7 @@ private:
     return nullptr;
   }
 
-  std::unique_ptr<
+  std::shared_ptr<
     pluginlib::ClassLoader<converter_interfaces::SerializationFormatConverter>>
   converter_class_loader_;
   std::shared_ptr<
