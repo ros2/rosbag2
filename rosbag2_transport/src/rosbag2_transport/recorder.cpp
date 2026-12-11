@@ -382,6 +382,18 @@ private:
 
   void topics_discovery() noexcept;
 
+  /// \brief Check if any selector other than the explicit topics list and static topics is set.
+  /// \details Such selectors can match topics which are not known in advance, so discovery has
+  /// to keep running for as long as the recording does.
+  bool has_open_ended_selectors() const;
+
+  /// \brief Check if any selector which needs topics from the ROS graph is set, i.e. anything
+  /// other than static topics.
+  bool has_graph_selectors() const;
+
+  /// \brief Check if every topic from the explicit topics list has been subscribed.
+  bool all_explicit_topics_subscribed() const;
+
   std::unordered_map<std::string, std::string>
   get_missing_topics(const std::unordered_map<std::string, std::string> & all_topics);
 
@@ -779,12 +791,7 @@ bool RecorderImpl::record(const std::string & uri)
   }
 
   // Disable discovery if only static topics defined
-  if (!static_topics_.empty() &&
-    !(record_options_.all_topics || !record_options_.topics.empty() ||
-    record_options_.all_services || !record_options_.services.empty() ||
-    record_options_.all_actions || !record_options_.actions.empty() ||
-    !record_options_.regex.empty()))
-  {
+  if (!static_topics_.empty() && !has_graph_selectors()) {
     record_options_.is_discovery_disabled = true;
   }
 
@@ -1538,26 +1545,12 @@ void RecorderImpl::topics_discovery() noexcept
         RCLCPP_INFO(node->get_logger(), "Sim time /clock found, starting recording.");
       }
     }
-    const bool only_explicit_topics_requested =
-      !record_options_.topics.empty() &&
-      !record_options_.all_topics &&
-      record_options_.topic_types.empty() &&
-      !record_options_.all_services &&
-      record_options_.services.empty() &&
-      !record_options_.all_actions &&
-      record_options_.actions.empty() &&
-      record_options_.regex.empty() &&
-      static_topics_.empty();
+    // Discovery can only ever finish if nothing but explicitly listed topics is left to find.
+    const bool only_explicit_topics_to_discover =
+      !record_options_.topics.empty() && !has_open_ended_selectors();
     bool should_update_subscriptions = true;
     while (rclcpp::ok() && discovery_running_) {
-      size_t subscriptions_count = 0u;
-      {
-        std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
-        subscriptions_count = subscriptions_.size();
-      }
-      if (only_explicit_topics_requested &&
-        subscriptions_count == record_options_.topics.size())
-      {
+      if (only_explicit_topics_to_discover && all_explicit_topics_subscribed()) {
         RCLCPP_INFO(
           node->get_logger(), "All requested topics are subscribed. Stopping discovery...");
         break;
@@ -1583,17 +1576,35 @@ void RecorderImpl::topics_discovery() noexcept
   RCLCPP_INFO(node->get_logger(), "Topics discovery stopped.");
 }
 
+bool RecorderImpl::has_open_ended_selectors() const
+{
+  return record_options_.all_topics || !record_options_.topic_types.empty() ||
+         record_options_.all_services || !record_options_.services.empty() ||
+         record_options_.all_actions || !record_options_.actions.empty() ||
+         !record_options_.regex.empty();
+}
+
+bool RecorderImpl::has_graph_selectors() const
+{
+  return !record_options_.topics.empty() || has_open_ended_selectors();
+}
+
+bool RecorderImpl::all_explicit_topics_subscribed() const
+{
+  std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
+  return std::all_of(
+    record_options_.topics.cbegin(), record_options_.topics.cend(),
+    [this](const std::string & topic_name) {
+      return subscriptions_.find(topic_name) != subscriptions_.cend();
+    });
+}
+
 std::unordered_map<std::string, std::string>
 RecorderImpl::get_requested_or_available_topics()
 {
   std::map<std::string, std::vector<std::string>> all_topics_and_types;
   // Take topic names and types from graph only if inclusive filters among static topics defined
-  if (record_options_.all_topics || !record_options_.topics.empty() ||
-    !record_options_.topic_types.empty() ||
-    record_options_.all_services || !record_options_.services.empty() ||
-    record_options_.all_actions || !record_options_.actions.empty() ||
-    !record_options_.regex.empty())
-  {
+  if (has_graph_selectors()) {
     all_topics_and_types = node->get_topic_names_and_types();
   }
 
