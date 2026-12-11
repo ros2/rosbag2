@@ -119,7 +119,7 @@ TEST_F(RecordIntegrationTestFixture, topics_and_regex_keep_discovery_running)
   const std::string explicit_topic = "/explicit_topic";
 
   rosbag2_transport::RecordOptions record_options =
-  {false, false, false, false, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 10ms};
+  {false, false, false, false, {}, {}, {}, {}, {}, {}, {}, {}, {}, "rmw_format", 10ms};
   record_options.topics = {explicit_topic};
   record_options.regex = "^/regex_topic$";
 
