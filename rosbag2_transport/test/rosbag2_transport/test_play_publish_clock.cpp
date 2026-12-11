@@ -113,27 +113,34 @@ public:
         period_for_frequency(play_options_.clock_publish_frequency) * play_options_.rate;
       const auto allowed_error = static_cast<rcutils_duration_value_t>(
         expect_clock_delta * error_tolerance_);
-      // On Windows, publishing seems to take time to "warm up", ignore the first couple messages
-      const auto start_message = 2;
-      for (size_t i = start_message; i < expected_clock_messages_ - 1; i++) {
+      // The OS can delay the publication of a clock message, which makes the delta before that
+      // message longer and the delta after it shorter. On Windows, the first couple of messages
+      // also seem to be published late. Check the median delta, which a few such delays don't
+      // change, instead of each delta.
+      std::vector<rcutils_duration_value_t> deltas;
+      for (size_t i = 0; i < expected_clock_messages_ - 1; i++) {
         auto current = rclcpp::Time(received_clock[i]->clock).nanoseconds();
         auto next = rclcpp::Time(received_clock[i + 1]->clock).nanoseconds();
-        auto delta = next - current;
-        auto error = std::abs(delta - expect_clock_delta);
-        EXPECT_LE(error, allowed_error) << "Message was too far from next: " << i;
+        deltas.push_back(next - current);
       }
+      ASSERT_FALSE(deltas.empty());
+      std::sort(deltas.begin(), deltas.end());
+      const auto median_delta = deltas[deltas.size() / 2];
+      EXPECT_LE(std::abs(median_delta - expect_clock_delta), allowed_error) <<
+        "Deltas between clock messages in ns: " << PrintToString(deltas);
     }
   }
 
   // Number of bag messages to publish
-  size_t messages_to_play_ = 10;
+  size_t messages_to_play_ = 15;
   const int64_t milliseconds_between_messages_ = 50;
 
   // Amount of error allowed between expected and actual clock deltas (expected to be much smaller)
   const double error_tolerance_ = 0.3;
 
-  // Wait for just a few clock messages, we're checking the time between them, not the total count
-  size_t expected_clock_messages_ = 6;
+  // Wait for just a few clock messages, we're checking the time between them, not the total count.
+  // Playback has to last long enough to publish this many.
+  size_t expected_clock_messages_ = 11;
 };
 
 TEST_F(ClockPublishFixture, clock_is_published_at_chosen_frequency)
@@ -146,7 +153,7 @@ TEST_F(ClockPublishFixture, clock_respects_playback_rate)
 {
   play_options_.clock_publish_frequency = 20;
   play_options_.rate = 0.5;
-  messages_to_play_ = 5;
+  messages_to_play_ = 8;
   run_test();
 }
 
