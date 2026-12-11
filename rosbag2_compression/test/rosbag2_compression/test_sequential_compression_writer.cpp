@@ -743,6 +743,18 @@ TEST_F(SequentialCompressionWriterTest,
   ASSERT_EQ(
     intercepted_write_metadata_.files.size(),
     intercepted_write_metadata_.relative_file_paths.size());
+
+  // Only the files listed in the metadata shall be left on disk, in their compressed form.
+  const auto bag_dir = fs::path(tmp_dir_storage_options_.uri);
+  std::vector<std::string> files_on_disk;
+  for (const auto & entry : fs::directory_iterator(bag_dir)) {
+    files_on_disk.push_back(entry.path().filename().generic_string());
+  }
+  EXPECT_THAT(
+    files_on_disk, UnorderedElementsAreArray(intercepted_write_metadata_.relative_file_paths));
+  for (const auto & file : files_on_disk) {
+    EXPECT_EQ(fs::path(file).extension().generic_string(), ".fake_comp") << file;
+  }
 }
 
 TEST_F(SequentialCompressionWriterTest, snapshot_writes_to_new_file_with_file_compression)

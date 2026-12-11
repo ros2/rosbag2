@@ -171,6 +171,7 @@ void SequentialCompressionWriter::compression_thread_fn()
       // because other compressor threads may have already pushed a new item above. To overcome
       // this, we will search for closed filename in metadata_.relative_file_paths and take the
       // next one as a new_file.
+      bool file_was_deleted = false;
       {
         std::lock_guard<std::recursive_mutex> lock(storage_mutex_);
         auto iter = std::find(
@@ -181,9 +182,17 @@ void SequentialCompressionWriter::compression_thread_fn()
           if (iter != metadata_.relative_file_paths.end()) {
             new_file = (fs::path(base_folder_) / *iter).generic_string();
           }
+        } else {
+          // If the file is not tracked under its uncompressed name either, it has been deleted
+          // by the circular logging (max_bag_files) in the meantime.
+          file_was_deleted = std::find(
+            metadata_.relative_file_paths.begin(), metadata_.relative_file_paths.end(),
+            closed_file_relative_to_bag) == metadata_.relative_file_paths.end();
         }
       }
-      SequentialWriter::execute_bag_split_callbacks(closed_file, new_file);
+      if (!file_was_deleted) {
+        SequentialWriter::execute_bag_split_callbacks(closed_file, new_file);
+      }
     }
   }
 }
@@ -345,12 +354,38 @@ void SequentialCompressionWriter::compress_file(
   }
   const auto file_relative_to_pwd = fs::path(base_folder_) / file_relative_to_bag;
 
-  if (fs::exists(file_relative_to_pwd) && !fs::is_directory(file_relative_to_pwd) &&
-    fs::file_size(file_relative_to_pwd) > 0u)
-  {
+  // Returns true if the file is still present in the metadata, i.e. it has not been deleted by
+  // the circular logging (max_bag_files) while we were working on it.
+  auto file_is_tracked = [&]() {
+      std::lock_guard<std::recursive_mutex> lock(storage_mutex_);
+      return std::find(
+        metadata_.relative_file_paths.begin(),
+        metadata_.relative_file_paths.end(),
+        file_relative_to_bag) != metadata_.relative_file_paths.end();
+    };
+
+  // Note: Use the non-throwing overloads for the filesystem checks. The file may be deleted from
+  // the writer thread at any time by the circular logging (max_bag_files). The file_size() call
+  // reports an error if the file does not exist or is a directory.
+  std::error_code file_size_ec;
+  const auto file_size = fs::file_size(file_relative_to_pwd, file_size_ec);
+  if (!file_size_ec && file_size > 0u) {
     ROSBAG2_COMPRESSION_LOG_INFO_STREAM("Compressing file: " << file_relative_to_pwd.string());
-    const auto compressed_uri = compressor.compress_uri(file_relative_to_pwd.string());
+    std::string compressed_uri;
+    try {
+      compressed_uri = compressor.compress_uri(file_relative_to_pwd.string());
+    } catch (const std::exception & e) {
+      if (file_is_tracked()) {
+        throw;
+      }
+      ROSBAG2_COMPRESSION_LOG_DEBUG_STREAM(
+        "Ignoring failure to compress file: \"" << file_relative_to_pwd.string() <<
+          "\" because it was removed by circular logging (max_bag_files) before compression "
+          "finished. Error: " << e.what());
+      return;
+    }
     const auto relative_compressed_uri = fs::path(compressed_uri).filename();
+    bool file_was_deleted = false;
     {
       // After we've compressed the file, replace the name in the file list with the new name.
       // Must search for the entry because other threads may have changed the order of the vector
@@ -363,19 +398,40 @@ void SequentialCompressionWriter::compress_file(
       if (iter != metadata_.relative_file_paths.end()) {
         *iter = relative_compressed_uri.string();
       } else {
-        ROSBAG2_COMPRESSION_LOG_ERROR_STREAM(
-          "Failed to find path to uncompressed bag: \"" << file_relative_to_pwd.string() <<
-            "\"; this shouldn't happen.");
+        // The file was deleted by the circular logging (max_bag_files) while it was being
+        // compressed.
+        file_was_deleted = true;
       }
     }
 
-    if (std::error_code ec;!fs::remove(file_relative_to_pwd, ec)) {
+    std::error_code ec;
+    if (file_was_deleted) {
+      // Nobody tracks the compressed output, so remove it as well to not leave it behind.
+      ROSBAG2_COMPRESSION_LOG_DEBUG_STREAM(
+        "Removing compressed file: \"" << compressed_uri <<
+          "\" because the original file was deleted while being compressed.");
+      fs::remove(compressed_uri, ec);
+      if (ec) {
+        ROSBAG2_COMPRESSION_LOG_ERROR_STREAM(
+          "Failed to remove compressed bag file: \"" << compressed_uri << "\". " <<
+            ec.message());
+      }
+    }
+
+    // Note: It is not an error if the original file doesn't exist anymore. It may have been
+    // deleted by the circular logging (max_bag_files) in the meantime.
+    fs::remove(file_relative_to_pwd, ec);
+    if (ec) {
       ROSBAG2_COMPRESSION_LOG_ERROR_STREAM(
         "Failed to remove original pre-compressed bag file: \"" <<
-          file_relative_to_pwd.string() << "\"." << ec.message() <<
-          "This should never happen - but execution " <<
+          file_relative_to_pwd.string() << "\". " << ec.message() <<
+          ". This should never happen - but execution " <<
           "will not be halted because the compressed output was successfully created.");
     }
+  } else if (!file_is_tracked()) {
+    ROSBAG2_COMPRESSION_LOG_DEBUG_STREAM(
+      "Skipping compression of file: \"" << file_relative_to_pwd.string() <<
+        "\" because it has already been deleted.");
   } else {
     ROSBAG2_COMPRESSION_LOG_WARN_STREAM(
       "Removing last file: \"" << file_relative_to_pwd.string() <<
