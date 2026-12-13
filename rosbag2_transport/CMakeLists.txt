@@ -679,6 +679,13 @@ if(BUILD_TESTING)
     rosbag2_interfaces::rosbag2_interfaces
   )
 
+  ament_add_gmock(test_player_service_client_manager
+    test/rosbag2_transport/test_player_service_client_manager.cpp)
+  target_link_libraries(test_player_service_client_manager
+    ament_cmake_ros_core::ament_ros_defaults
+    ${PROJECT_NAME}
+  )
+
   ament_add_gmock(test_readers_manager test/rosbag2_transport/test_readers_manager.cpp)
   target_link_libraries(test_readers_manager
     ament_cmake_ros_core::ament_ros_defaults

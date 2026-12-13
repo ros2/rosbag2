@@ -283,7 +283,6 @@ bool PlayerServiceClientManager::wait_for_sent_requests_to_finish(
 void PlayerServiceClientManager::remove_complete_request_future()
 {
   std::vector<time_point> remove_keys;
-  std::lock_guard<std::mutex> lock(request_futures_list_mutex_);
   for (auto & [timestamp, future_request_id_and_client] : request_futures_list_) {
     if (future_request_id_and_client.first->wait_for(0s) == std::future_status::ready) {
       auto client = future_request_id_and_client.second.lock();
@@ -300,7 +299,6 @@ void PlayerServiceClientManager::remove_complete_request_future()
 
 void PlayerServiceClientManager::remove_all_timeout_request_future()
 {
-  std::lock_guard<std::mutex> lock(request_futures_list_mutex_);
   auto current_time = std::chrono::steady_clock::now();
   auto first_iter_without_timeout =
     request_futures_list_.lower_bound(current_time - request_future_timeout_);
