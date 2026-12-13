@@ -44,8 +44,10 @@
 #include "rosgraph_msgs/msg/clock.hpp"
 
 #include "rosbag2_interfaces/srv/get_subscribed_topics.hpp"
+#include "rosbag2_interfaces/srv/get_uri.hpp"
 #include "rosbag2_interfaces/srv/is_discovery_running.hpp"
 #include "rosbag2_interfaces/srv/is_paused.hpp"
+#include "rosbag2_interfaces/srv/is_recording.hpp"
 #include "rosbag2_interfaces/srv/pause.hpp"
 #include "rosbag2_interfaces/srv/record.hpp"
 #include "rosbag2_interfaces/srv/resume.hpp"
@@ -88,8 +90,10 @@ class RecordSrvsTest : public RecordIntegrationTestFixture
 {
 public:
   using GetSubscribedTopics = rosbag2_interfaces::srv::GetSubscribedTopics;
+  using GetUri = rosbag2_interfaces::srv::GetUri;
   using IsDiscoveryRunning = rosbag2_interfaces::srv::IsDiscoveryRunning;
   using IsPaused = rosbag2_interfaces::srv::IsPaused;
+  using IsRecording = rosbag2_interfaces::srv::IsRecording;
   using Pause = rosbag2_interfaces::srv::Pause;
   using Record = rosbag2_interfaces::srv::Record;
   using Resume = rosbag2_interfaces::srv::Resume;
@@ -103,12 +107,14 @@ public:
     bool snapshot_mode = false,
     bool is_discovery_disabled = false,
     bool use_sim_time = false,
-    std::vector<std::string> topics_to_record = {kTestTopic})
+    std::vector<std::string> topics_to_record = {kTestTopic},
+    bool start_recording = true)
   : RecordIntegrationTestFixture(),
     snapshot_mode_(snapshot_mode),
     is_discovery_disabled_(is_discovery_disabled),
     use_sim_time_(use_sim_time),
-    topics_to_record_(std::move(topics_to_record))
+    topics_to_record_(std::move(topics_to_record)),
+    start_recording_(start_recording)
   {}
 
   ~RecordSrvsTest() override
@@ -141,14 +147,18 @@ public:
     if (use_sim_time_) {
       recorder_->set_parameter(rclcpp::Parameter("use_sim_time", true));
     }
-    recorder_->record();
+    if (start_recording_) {
+      recorder_->record();
+    }
 
     const std::string ns = "/" + recorder_name_;
     cli_get_subscribed_topics_ = client_node_->create_client<GetSubscribedTopics>(
       ns + "/get_subscribed_topics");
+    cli_get_uri_ = client_node_->create_client<GetUri>(ns + "/get_uri");
     cli_is_discovery_running_ = client_node_->create_client<IsDiscoveryRunning>(
       ns + "/is_discovery_running");
     cli_is_paused_ = client_node_->create_client<IsPaused>(ns + "/is_paused");
+    cli_is_recording_ = client_node_->create_client<IsRecording>(ns + "/is_recording");
     cli_pause_ = client_node_->create_client<Pause>(ns + "/pause");
     cli_record_ = client_node_->create_client<Record>(ns + "/record");
     cli_resume_ = client_node_->create_client<Resume>(ns + "/resume");
@@ -199,8 +209,10 @@ public:
       ASSERT_TRUE(cli_snapshot_->wait_for_service(service_wait_timeout_));
     }
     ASSERT_TRUE(cli_get_subscribed_topics_->wait_for_service(service_wait_timeout_));
+    ASSERT_TRUE(cli_get_uri_->wait_for_service(service_wait_timeout_));
     ASSERT_TRUE(cli_is_discovery_running_->wait_for_service(service_wait_timeout_));
     ASSERT_TRUE(cli_is_paused_->wait_for_service(service_wait_timeout_));
+    ASSERT_TRUE(cli_is_recording_->wait_for_service(service_wait_timeout_));
     ASSERT_TRUE(cli_pause_->wait_for_service(service_wait_timeout_));
     ASSERT_TRUE(cli_record_->wait_for_service(service_wait_timeout_));
     ASSERT_TRUE(cli_resume_->wait_for_service(service_wait_timeout_));
@@ -302,8 +314,10 @@ public:
   // Service clients
   rclcpp::Node::SharedPtr client_node_;
   rclcpp::Client<GetSubscribedTopics>::SharedPtr cli_get_subscribed_topics_;
+  rclcpp::Client<GetUri>::SharedPtr cli_get_uri_;
   rclcpp::Client<IsDiscoveryRunning>::SharedPtr cli_is_discovery_running_;
   rclcpp::Client<IsPaused>::SharedPtr cli_is_paused_;
+  rclcpp::Client<IsRecording>::SharedPtr cli_is_recording_;
   rclcpp::Client<Pause>::SharedPtr cli_pause_;
   rclcpp::Client<Record>::SharedPtr cli_record_;
   rclcpp::Client<Resume>::SharedPtr cli_resume_;
@@ -317,6 +331,7 @@ public:
   bool is_discovery_disabled_;
   bool use_sim_time_;
   std::vector<std::string> topics_to_record_;
+  bool start_recording_;
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_pub_;
   rclcpp::Time current_sim_time_{0, 0, RCL_ROS_TIME};
 };
@@ -1285,4 +1300,82 @@ TEST_F(RecordSrvsSimTimeTest, record_can_be_scheduled_in_future)
       [&mock_writer]() {return !mock_writer.closed_was_called();},
       std::chrono::seconds(10))
   ) << "Timed out waiting for scheduled record start.";
+}
+
+class RecordSrvsNotStartedTest : public RecordSrvsTest
+{
+public:
+  RecordSrvsNotStartedTest()
+  : RecordSrvsTest(false, false, false, {kTestTopic}, false)
+  {}
+};
+
+TEST_F(RecordSrvsNotStartedTest, is_recording_and_get_uri)
+{
+  // Before record: not recording and URI is empty
+  EXPECT_FALSE(recorder_->is_recording());
+  EXPECT_TRUE(recorder_->get_uri().empty());
+
+  auto is_recording_response = std::make_shared<IsRecording::Response>();
+  ASSERT_TRUE(successful_service_request<IsRecording>(cli_is_recording_, is_recording_response));
+  EXPECT_FALSE(is_recording_response->recording);
+
+  auto get_uri_response = std::make_shared<GetUri::Response>();
+  ASSERT_TRUE(successful_service_request<GetUri>(cli_get_uri_, get_uri_response));
+  EXPECT_TRUE(get_uri_response->uri.empty());
+
+  // Start recording with an explicit URI
+  static const std::string test_uri = "file:///tmp/test_is_recording_and_get_uri";
+  auto record_request = std::make_shared<Record::Request>();
+  record_request->uri = test_uri;
+  auto record_response = std::make_shared<Record::Response>();
+  ASSERT_TRUE(successful_service_request<Record>(cli_record_, record_request, record_response));
+  EXPECT_EQ(0, record_response->return_code);
+  EXPECT_TRUE(record_response->error_string.empty());
+
+  EXPECT_TRUE(recorder_->is_recording());
+  EXPECT_EQ(recorder_->get_uri(), test_uri);
+
+  is_recording_response = std::make_shared<IsRecording::Response>();
+  ASSERT_TRUE(successful_service_request<IsRecording>(cli_is_recording_, is_recording_response));
+  EXPECT_TRUE(is_recording_response->recording);
+
+  get_uri_response = std::make_shared<GetUri::Response>();
+  ASSERT_TRUE(successful_service_request<GetUri>(cli_get_uri_, get_uri_response));
+  EXPECT_EQ(get_uri_response->uri, test_uri);
+
+  // URI and recording state remain consistent across pause / resume
+  auto pause_response = std::make_shared<Pause::Response>();
+  ASSERT_TRUE(successful_service_request<Pause>(cli_pause_, pause_response));
+
+  is_recording_response = std::make_shared<IsRecording::Response>();
+  ASSERT_TRUE(successful_service_request<IsRecording>(cli_is_recording_, is_recording_response));
+  EXPECT_TRUE(is_recording_response->recording);
+
+  get_uri_response = std::make_shared<GetUri::Response>();
+  ASSERT_TRUE(successful_service_request<GetUri>(cli_get_uri_, get_uri_response));
+  EXPECT_EQ(get_uri_response->uri, test_uri);
+
+  auto resume_response = std::make_shared<Resume::Response>();
+  ASSERT_TRUE(successful_service_request<Resume>(cli_resume_, resume_response));
+
+  get_uri_response = std::make_shared<GetUri::Response>();
+  ASSERT_TRUE(successful_service_request<GetUri>(cli_get_uri_, get_uri_response));
+  EXPECT_EQ(get_uri_response->uri, test_uri);
+
+  // After stop: not recording and URI is empty
+  auto stop_response = std::make_shared<Stop::Response>();
+  ASSERT_TRUE(successful_service_request<Stop>(cli_stop_, stop_response));
+  EXPECT_EQ(0, stop_response->return_code);
+
+  EXPECT_FALSE(recorder_->is_recording());
+  EXPECT_TRUE(recorder_->get_uri().empty());
+
+  is_recording_response = std::make_shared<IsRecording::Response>();
+  ASSERT_TRUE(successful_service_request<IsRecording>(cli_is_recording_, is_recording_response));
+  EXPECT_FALSE(is_recording_response->recording);
+
+  get_uri_response = std::make_shared<GetUri::Response>();
+  ASSERT_TRUE(successful_service_request<GetUri>(cli_get_uri_, get_uri_response));
+  EXPECT_TRUE(get_uri_response->uri.empty());
 }

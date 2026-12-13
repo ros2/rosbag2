@@ -38,8 +38,10 @@
 
 #include "rosbag2_cpp/writer.hpp"
 
+#include "rosbag2_interfaces/srv/get_uri.hpp"
 #include "rosbag2_interfaces/srv/is_discovery_running.hpp"
 #include "rosbag2_interfaces/srv/is_paused.hpp"
+#include "rosbag2_interfaces/srv/is_recording.hpp"
 #include "rosbag2_interfaces/srv/pause.hpp"
 #include "rosbag2_interfaces/srv/record.hpp"
 #include "rosbag2_interfaces/srv/resume.hpp"
@@ -300,6 +302,14 @@ public:
   /// Return the current discovery state.
   ROSBAG2_TRANSPORT_PUBLIC
   bool is_discovery_running() const;
+
+  /// Return whether the recorder is currently recording.
+  ROSBAG2_TRANSPORT_PUBLIC
+  bool is_recording() const;
+
+  /// Return the current storage URI while recording, or an empty string otherwise.
+  ROSBAG2_TRANSPORT_PUBLIC
+  std::string get_uri() const;
 
   /// \brief Type alias for the callback to be invoked when recording is started.
   using OnStartRecordingCallback = std::function<void()>;

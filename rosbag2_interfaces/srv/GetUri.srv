@@ -1,0 +1,3 @@
+---
+# Current storage URI while recording, empty string if not recording
+string uri
