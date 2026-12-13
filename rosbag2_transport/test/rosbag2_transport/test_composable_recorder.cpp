@@ -221,6 +221,7 @@ TEST_P(ComposableRecorderTests, recorder_can_defer_recording_until_record_is_cal
     {"storage.storage_id", GetParam()},
     {"record.disable_keyboard_controls", true},
     {"record.is_discovery_disabled", true},
+    {"record.start_recording", true},
     {"record.topics", std::vector<std::string>{"topic"}},
     {MockComposableRecorder::demo_attribute_name_, true}
   });
@@ -234,6 +235,7 @@ TEST_P(ComposableRecorderTests, recorder_can_defer_recording_until_record_is_cal
 
   EXPECT_FALSE(fs::exists(root_bag_path_));
   EXPECT_FALSE(recorder->is_discovery_running());
+  EXPECT_FALSE(recorder->get_parameter("record.start_recording").as_bool());
   EXPECT_TRUE(recorder->demo_attribute_value);
   EXPECT_TRUE(recorder->get_node_options().start_parameter_event_publisher());
   EXPECT_EQ(recorder->get_storage_options().uri, initial_uri);
@@ -325,7 +327,7 @@ TEST_P(ComposableRecorderTests, recorder_can_parse_parameters_from_file) {
   opts.append_parameter_override("storage.uri", root_bag_path_.generic_string());
   opts.append_parameter_override("storage.storage_id", GetParam());
 
-  auto recorder = std::make_shared<MockComposableRecorder>(opts, "recorder_params_node", false);
+  auto recorder = std::make_shared<MockComposableRecorder>(opts, "recorder_params_node");
   EXPECT_FALSE(fs::exists(root_bag_path_));
   auto record_options = recorder->get_record_options();
   auto storage_options = recorder->get_storage_options();

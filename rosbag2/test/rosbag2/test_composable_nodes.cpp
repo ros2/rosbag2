@@ -33,6 +33,7 @@
 #include "rcpputils/scope_exit.hpp"
 #include "rosbag2_cpp/reader.hpp"
 #include "rosbag2_cpp/writer.hpp"
+#include "rosbag2_interfaces/srv/record.hpp"
 #include "rosbag2_interfaces/srv/resume.hpp"
 #include "rosbag2_storage/storage_filter.hpp"
 #include "rosbag2_storage/storage_options.hpp"
@@ -336,6 +337,29 @@ TEST_P(ComposableNodesTestFixture, recorder_component_records_topic)
   // Unloading the recorder destroys it, which closes the bag and writes its metadata.
   unload_component(node_id);
   check_recorded_messages();
+}
+
+TEST_P(ComposableNodesTestFixture, recorder_component_defers_recording_until_requested)
+{
+  ASSERT_NO_FATAL_FAILURE(start_component_manager());
+
+  auto parameters = recorder_parameters();
+  parameters.emplace_back("record.start_recording", false);
+  const auto node_id = load_rosbag2_component("rosbag2::Recorder", "/rosbag2_recorder", parameters);
+  ASSERT_NE(node_id, 0u);
+  ASSERT_FALSE(fs::exists(output_bag_path_));
+
+  using Record = rosbag2_interfaces::srv::Record;
+  auto record_client = client_node_->create_client<Record>("/rosbag2_recorder/record");
+  ASSERT_TRUE(record_client->wait_for_service(service_timeout_));
+  auto future = record_client->async_send_request(std::make_shared<Record::Request>());
+  ASSERT_EQ(future.wait_for(service_timeout_), std::future_status::ready);
+  auto response = future.get();
+  ASSERT_EQ(response->return_code, 0) << response->error_string;
+  EXPECT_TRUE(fs::is_directory(output_bag_path_));
+
+  unload_component(node_id);
+  EXPECT_NO_THROW(wait_for_metadata(output_bag_path_, service_timeout_));
 }
 
 TEST_P(ComposableNodesTestFixture, player_executable_plays_bag)
