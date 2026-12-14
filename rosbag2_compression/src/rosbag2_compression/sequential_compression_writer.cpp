@@ -160,12 +160,17 @@ void SequentialCompressionWriter::compression_thread_fn()
         SequentialWriter::write(compressed_message);
       }
     } else if (!closed_file_relative_to_bag.empty()) {
-      compress_file(*compressor, closed_file_relative_to_bag);
+      const auto tracked_file_relative_to_bag =
+        compress_file(*compressor, closed_file_relative_to_bag);
+      if (tracked_file_relative_to_bag.empty()) {
+        // The file was deleted by the circular logging (max_bag_files), so there is no split to
+        // report.
+        continue;
+      }
 
       // Execute callbacks from the base class
-      static const std::string compressor_ext = "." + compressor->get_compression_identifier();
-      auto closed_file =
-        (fs::path(base_folder_) / (closed_file_relative_to_bag + compressor_ext)).generic_string();
+      const auto closed_file =
+        (fs::path(base_folder_) / tracked_file_relative_to_bag).generic_string();
       std::string new_file;
       // To determine, a new_file we can't rely on the metadata_.relative_file_paths.back(),
       // because other compressor threads may have already pushed a new item above. To overcome
@@ -176,18 +181,16 @@ void SequentialCompressionWriter::compression_thread_fn()
         std::lock_guard<std::recursive_mutex> lock(storage_mutex_);
         auto iter = std::find(
           metadata_.relative_file_paths.begin(), metadata_.relative_file_paths.end(),
-          closed_file_relative_to_bag + compressor_ext);
+          tracked_file_relative_to_bag);
         if (iter != metadata_.relative_file_paths.end()) {
           ++iter;
           if (iter != metadata_.relative_file_paths.end()) {
             new_file = (fs::path(base_folder_) / *iter).generic_string();
           }
         } else {
-          // If the file is not tracked under its uncompressed name either, it has been deleted
-          // by the circular logging (max_bag_files) in the meantime.
-          file_was_deleted = std::find(
-            metadata_.relative_file_paths.begin(), metadata_.relative_file_paths.end(),
-            closed_file_relative_to_bag) == metadata_.relative_file_paths.end();
+          // The file was deleted by the circular logging (max_bag_files) after compress_file()
+          // returned.
+          file_was_deleted = true;
         }
       }
       if (!file_was_deleted) {
@@ -343,14 +346,14 @@ void SequentialCompressionWriter::remove_topic(
   SequentialWriter::remove_topic(topic_with_type);
 }
 
-void SequentialCompressionWriter::compress_file(
+std::string SequentialCompressionWriter::compress_file(
   BaseCompressorInterface & compressor,
   const std::string & file_relative_to_bag)
 {
   if (file_relative_to_bag.empty()) {
     ROSBAG2_COMPRESSION_LOG_DEBUG_STREAM("Cannot compress file with empty path relative to bag."
                                          " Skipping compression.");
-    return;
+    return {};
   }
   const auto file_relative_to_pwd = fs::path(base_folder_) / file_relative_to_bag;
 
@@ -382,7 +385,7 @@ void SequentialCompressionWriter::compress_file(
         "Ignoring failure to compress file: \"" << file_relative_to_pwd.string() <<
           "\" because it was removed by circular logging (max_bag_files) before compression "
           "finished. Error: " << e.what());
-      return;
+      return {};
     }
     const auto relative_compressed_uri = fs::path(compressed_uri).filename();
     bool file_was_deleted = false;
@@ -428,14 +431,17 @@ void SequentialCompressionWriter::compress_file(
           ". This should never happen - but execution " <<
           "will not be halted because the compressed output was successfully created.");
     }
+    return file_was_deleted ? std::string{} : relative_compressed_uri.string();
   } else if (!file_is_tracked()) {
     ROSBAG2_COMPRESSION_LOG_DEBUG_STREAM(
       "Skipping compression of file: \"" << file_relative_to_pwd.string() <<
         "\" because it has already been deleted.");
+    return {};
   } else {
     ROSBAG2_COMPRESSION_LOG_WARN_STREAM(
       "Removing last file: \"" << file_relative_to_pwd.string() <<
         "\" because it either is empty or does not exist.");
+    return file_relative_to_bag;
   }
 }
 
