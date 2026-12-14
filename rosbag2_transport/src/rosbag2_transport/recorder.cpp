@@ -656,24 +656,11 @@ void RecorderImpl::topics_discovery() noexcept
       record_options_.topic_types.empty() &&
       !record_options_.all_services &&
       record_options_.services.empty() &&
-      !record_options_.all_actions &&
-      record_options_.actions.empty() &&
-      record_options_.regex.empty() &&
-      static_topics_.empty();
+      record_options_.regex.empty();
     bool should_update_subscriptions = true;
     while (rclcpp::ok() && discovery_running_) {
-<<<<<<< HEAD
-      if (!record_options_.topics.empty() &&
-        subscriptions_.size() == record_options_.topics.size())
-=======
-      size_t subscriptions_count = 0u;
-      {
-        std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
-        subscriptions_count = subscriptions_.size();
-      }
       if (only_explicit_topics_requested &&
-        subscriptions_count == record_options_.topics.size())
->>>>>>> c3a8b18 (Fix discovery stopping with mixed topic selectors (#2450))
+        subscriptions_.size() == record_options_.topics.size())
       {
         RCLCPP_INFO(
           node->get_logger(), "All requested topics are subscribed. Stopping discovery...");
