@@ -853,55 +853,60 @@ TEST_F(RosBag2PlayTestFixture, high_freq_topics_does_not_starve_in_multibag_play
   // Keep read_ahead_queue_size small to trigger possible starvation
   play_options_.read_ahead_queue_size = num_low_freq_msgs_per_bag / 2;
   play_options_.message_order = MessageOrder::RECEIVED_TIMESTAMP;
+  // Start paused, to know when the clock of the player starts: when the test resumes it
+  play_options_.start_paused = true;
   auto player = std::make_shared<rosbag2_transport::Player>(std::move(bags), play_options_);
 
-  using timestamped_msg_t =
-    std::pair<std::chrono::steady_clock::time_point,
-      std::shared_ptr<rosbag2_storage::SerializedBagMessage>>;
-
-  std::unordered_map<std::string, std::vector<timestamped_msg_t>> published_msgs_per_topic;
-  std::size_t num_played_messages = 0u;
+  // The messages in the order in which the player played them, and when it played them
+  std::vector<std::shared_ptr<rosbag2_storage::SerializedBagMessage>> played_msgs;
+  std::vector<std::chrono::steady_clock::time_point> play_times;
   const auto callback = [&](std::shared_ptr<rosbag2_storage::SerializedBagMessage> msg)
     {
-      num_played_messages++;
-      published_msgs_per_topic[msg->topic_name].emplace_back(std::chrono::steady_clock::now(), msg);
+      play_times.push_back(std::chrono::steady_clock::now());
+      played_msgs.push_back(msg);
     };
   player->add_on_play_message_pre_callback(callback);
   player->play();
   ASSERT_TRUE(player->wait_for_playback_to_start(10s));
+  const auto resume_time = std::chrono::steady_clock::now();
+  player->resume();
   ASSERT_TRUE(player->wait_for_playback_to_finish(10s));
-  EXPECT_EQ(total_messages, num_played_messages);
-  EXPECT_EQ(published_msgs_per_topic.size(), bag_descriptors.size());
+  EXPECT_EQ(total_messages, played_msgs.size());
 
+  std::unordered_map<std::string, size_t> num_played_msgs_per_topic;
+  for (const auto & played_msg : played_msgs) {
+    num_played_msgs_per_topic[played_msg->topic_name]++;
+  }
+  EXPECT_EQ(num_played_msgs_per_topic.size(), bag_descriptors.size());
   for (const auto & [topic_name, topic_period_ms, num_msgs, start_time] : bag_descriptors) {
-    ASSERT_TRUE(published_msgs_per_topic.find(topic_name) != published_msgs_per_topic.end());
-    EXPECT_EQ(published_msgs_per_topic[topic_name].size(), num_msgs)
+    ASSERT_TRUE(num_played_msgs_per_topic.find(topic_name) != num_played_msgs_per_topic.end());
+    EXPECT_EQ(num_played_msgs_per_topic[topic_name], num_msgs)
             << "Unexpected number of messages for topic " << topic_name;
   }
-  // The player schedules against absolute time, so a late wakeup is followed by a short gap.
-  // Check each message against its expected offset from the topic's first message instead of
-  // checking consecutive gaps. Starvation would delay messages by many periods.
-  // Tolerance covers two coarse timer ticks (~15.6 ms each on Windows).
-  const rcutils_duration_value_t tolerance_ms = 32;
-  for (const auto & [topic_name, published_msgs] : published_msgs_per_topic) {
-    rcutils_duration_value_t period_ms = 0;
-    if (topic_name == high_freq_topic1_name) {
-      period_ms = high_freq_topic_period_ms;
-    } else if (topic_name == low_freq_topic1_name || topic_name == low_freq_topic2_name) {
-      period_ms = low_freq_topic_period_ms;
-    } else {
-      FAIL() << "Unexpected topic name: " << topic_name;
-    }
-    for (size_t i = 1; i < published_msgs.size(); i++) {
-      auto offset_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        published_msgs[i].first - published_msgs[0].first).count();
-      EXPECT_THAT(
-        offset_ms,
-        AllOf(
-          Ge(static_cast<int64_t>(i) * period_ms - tolerance_ms),
-          Le(static_cast<int64_t>(i) * period_ms + tolerance_ms))
-      ) << "topic=" << topic_name << ", msg_number=" << i << ", offset_ms=" << offset_ms;
-    }
+
+  // A topic starves when the player gets its messages from the readers too late, after it
+  // already played messages with later timestamps. It then plays them late, and out of order.
+  // Hence check the order in which the messages were played, which doesn't depend on how loaded
+  // the machine is, unlike the time at which they were played.
+  for (size_t i = 1; i < played_msgs.size(); i++) {
+    EXPECT_LT(played_msgs[i - 1]->recv_timestamp, played_msgs[i]->recv_timestamp)
+            << "Played message #" << i << " (topic " << played_msgs[i]->topic_name
+            << ") came after a message with a later timestamp (topic "
+            << played_msgs[i - 1]->topic_name << ")";
+  }
+
+  // The player schedules each message at the time at which its clock started, plus the offset of
+  // its timestamp from the starting time of the bags. The clock starts when the player is resumed,
+  // so the player must not play any message before it was resumed plus that offset.
+  // A loaded machine can make messages late, but not early, so being early is always a bug.
+  for (size_t i = 0; i < played_msgs.size(); i++) {
+    const std::chrono::nanoseconds offset{
+      played_msgs[i]->recv_timestamp - player->get_starting_time()};
+    EXPECT_GE(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(play_times[i] - resume_time).count(),
+      offset.count())
+            << "Played message #" << i << " (topic " << played_msgs[i]->topic_name
+            << ") was played before its time";
   }
 }
 
