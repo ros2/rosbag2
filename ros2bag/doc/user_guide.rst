@@ -174,7 +174,8 @@ Other options
 ``-f, --serialization-format``
    Store the messages in another serialization format, through a converter
    plugin (``ros2 bag list converter``).
-   By default they are stored as the middleware sends them, in ``cdr``.
+   By default they are stored as the middleware sends them, in ``cdr``, which
+   can also be given explicitly with ``-f cdr``.
 ``--stats_max_publishing_rate``
    Maximum rate, in Hz, of the statistics about lost messages published on
    ``events/rosbag2_messages_lost``; ``0`` disables them.
@@ -247,7 +248,7 @@ Timing
 ``-l, --loop``
    Start again from the beginning when the end is reached.
 ``-d, --delay``
-   Wait this many seconds before playing.
+   Wait this many seconds before playing, 0 by default.
 ``--start-offset``
    Start this many seconds into the bag.
 ``--playback-duration``
