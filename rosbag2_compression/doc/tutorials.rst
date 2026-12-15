@@ -86,12 +86,13 @@ This tutorial uses the bags of the previous one.
 
    The first terminal prints ``320`` for every image.
 
-3. To play it, rosbag2 decompressed the file next to the compressed one:
+3. To play it, rosbag2 decompressed the file next to the compressed one, and
+   deleted it when the playback ended:
 
    .. code-block:: console
 
       $ ls burgers_file
-      0_burgers_file_2026_12_15-16_30_05.mcap  0_burgers_file_2026_12_15-16_30_05.mcap.zstd  metadata.yaml
+      0_burgers_file_2026_12_15-16_30_05.mcap.zstd  metadata.yaml
 
 4. Play the bag with message compression.
    Here nothing is written to disk:

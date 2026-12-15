@@ -91,8 +91,10 @@ In C++, ``rosbag2_transport::ReaderWriterFactory::make_reader`` does that.
 * In ``message`` mode each message is decompressed when it is read.
 * In ``file`` mode each file is first decompressed to disk, next to the
   compressed one, with the original name.
-  The folder of the bag must be writable and have space for the
-  uncompressed file.
+  The decompressed files are deleted when the bag is closed.
+  If the folder of the bag is not writable, the file is decompressed in a
+  temporary directory instead.
+  Either way, there must be space for the uncompressed file.
 
 To get a bag without compression, convert it with an output that has no
 compression mode; see :doc:`tutorials`.

@@ -319,3 +319,105 @@ TEST_F(SequentialCompressionReaderTest, does_not_decompress_again_on_seek)
   reader_->open(storage_options_, converter_options_);
   reader_->seek(0);
 }
+
+// Decompressor that writes the decompressed file next to the compressed one, like zstd does.
+// It fails for files in `failing_directory`, like when the bag directory is read-only.
+static std::unique_ptr<NiceMock<MockDecompressor>> make_file_decompressor(
+  std::vector<std::string> & outputs, const fs::path & failing_directory = {})
+{
+  auto decompressor = std::make_unique<NiceMock<MockDecompressor>>();
+  ON_CALL(*decompressor, decompress_uri).WillByDefault(
+    [&outputs, failing_directory](const std::string & uri) {
+      const auto input = fs::path{uri};
+      if (!failing_directory.empty() && input.parent_path() == failing_directory) {
+        throw std::runtime_error("Failed to open file for binary writing! errno(13)");
+      }
+      auto output = input;
+      output.replace_extension();
+      std::ofstream(output.string()) << "Decompressed data" << std::endl;
+      outputs.push_back(output.string());
+      return output.generic_string();
+    });
+  return decompressor;
+}
+
+std::unique_ptr<rosbag2_compression::SequentialCompressionReader> make_reader(
+  std::unique_ptr<NiceMock<MockDecompressor>> decompressor,
+  std::unique_ptr<MockStorageFactory> storage_factory,
+  std::shared_ptr<MockConverterFactory> converter_factory,
+  std::unique_ptr<MockMetadataIo> metadata_io)
+{
+  auto compression_factory = std::make_unique<NiceMock<MockCompressionFactory>>();
+  ON_CALL(*compression_factory, create_decompressor(_))
+  .WillByDefault(Return(ByMove(std::move(decompressor))));
+  return std::make_unique<rosbag2_compression::SequentialCompressionReader>(
+    std::move(compression_factory), std::move(storage_factory), converter_factory,
+    std::move(metadata_io));
+}
+
+TEST_F(SequentialCompressionReaderTest, close_deletes_decompressed_files)
+{
+  std::vector<std::string> outputs;
+  auto reader = make_reader(
+    make_file_decompressor(outputs), std::move(storage_factory_), converter_factory_,
+    std::move(metadata_io_));
+  reader->open(storage_options_, converter_options_);
+  ASSERT_EQ(outputs.size(), 1u);
+  EXPECT_TRUE(fs::exists(outputs[0]));
+
+  reader->close();
+  EXPECT_FALSE(fs::exists(outputs[0]));
+  // The compressed files are kept
+  for (const auto & relative : metadata_.relative_file_paths) {
+    EXPECT_TRUE(fs::exists(tmp_dir_ / relative));
+  }
+}
+
+TEST_F(SequentialCompressionReaderTest, destructor_deletes_decompressed_files)
+{
+  std::vector<std::string> outputs;
+  auto reader = make_reader(
+    make_file_decompressor(outputs), std::move(storage_factory_), converter_factory_,
+    std::move(metadata_io_));
+  reader->open(storage_options_, converter_options_);
+  ASSERT_EQ(outputs.size(), 1u);
+
+  reader.reset();
+  EXPECT_FALSE(fs::exists(outputs[0]));
+}
+
+TEST_F(SequentialCompressionReaderTest, close_keeps_files_that_existed_before)
+{
+  // For example, a file decompressed by the user
+  const auto existing = tmp_dir_ / fs::path{metadata_.relative_file_paths[0]}.replace_extension();
+  std::ofstream(existing.string()) << "Decompressed by the user" << std::endl;
+
+  std::vector<std::string> outputs;
+  auto reader = make_reader(
+    make_file_decompressor(outputs), std::move(storage_factory_), converter_factory_,
+    std::move(metadata_io_));
+  reader->open(storage_options_, converter_options_);
+  reader->close();
+  EXPECT_TRUE(fs::exists(existing));
+}
+
+TEST_F(SequentialCompressionReaderTest, decompresses_in_temporary_directory_if_bag_is_not_writable)
+{
+  std::vector<std::string> outputs;
+  auto reader = make_reader(
+    make_file_decompressor(outputs, tmp_dir_), std::move(storage_factory_), converter_factory_,
+    std::move(metadata_io_));
+  EXPECT_NO_THROW(reader->open(storage_options_, converter_options_));
+  ASSERT_EQ(outputs.size(), 1u);
+  const auto decompressed = fs::path{outputs[0]};
+  EXPECT_NE(decompressed.parent_path(), tmp_dir_);
+  EXPECT_EQ(reader->get_current_file(), decompressed.generic_string());
+  EXPECT_TRUE(fs::exists(decompressed));
+
+  reader->close();
+  // The temporary directory is deleted with its files
+  EXPECT_FALSE(fs::exists(decompressed.parent_path()));
+  for (const auto & relative : metadata_.relative_file_paths) {
+    EXPECT_TRUE(fs::exists(tmp_dir_ / relative));
+  }
+}

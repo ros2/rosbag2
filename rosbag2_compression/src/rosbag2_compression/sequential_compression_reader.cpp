@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "rcpputils/asserts.hpp"
+#include "rcpputils/filesystem_helper.hpp"
 
 #include "rosbag2_compression/compression_factory.hpp"
 #include "rosbag2_compression/compression_options.hpp"
@@ -43,7 +44,62 @@ SequentialCompressionReader::SequentialCompressionReader(
 {}
 
 SequentialCompressionReader::~SequentialCompressionReader()
-{}
+{
+  // The base class destructor can't call the close() of this class
+  close();
+}
+
+void SequentialCompressionReader::close()
+{
+  // Close the storage first, so that the decompressed files are not in use anymore
+  SequentialReader::close();
+  remove_decompressed_files();
+}
+
+void SequentialCompressionReader::remove_decompressed_files()
+{
+  std::error_code ec;
+  for (const auto & file : decompressed_files_) {
+    if (!fs::remove(file, ec) && ec) {
+      ROSBAG2_COMPRESSION_LOG_WARN_STREAM(
+        "Could not delete decompressed file " << file.string() << ": " << ec.message());
+    }
+  }
+  decompressed_files_.clear();
+  for (const auto & directory : temporary_directories_) {
+    fs::remove_all(directory, ec);
+    if (ec) {
+      ROSBAG2_COMPRESSION_LOG_WARN_STREAM(
+        "Could not delete temporary directory " << directory.string() << ": " << ec.message());
+    }
+  }
+  temporary_directories_.clear();
+}
+
+std::string SequentialCompressionReader::decompress_file(const std::string & file)
+{
+  // Decompressors write the file next to the compressed one, without its last extension.
+  // Only delete it later if this reader created it.
+  const auto expected = fs::path{file}.replace_extension();
+  const bool existed = fs::exists(expected);
+  try {
+    const auto decompressed = decompressor_->decompress_uri(file);
+    if (!existed && fs::path{decompressed} == expected) {
+      decompressed_files_.push_back(decompressed);
+    }
+    return decompressed;
+  } catch (const std::exception & e) {
+    // For example, the bag directory is read-only: decompress a copy in a temporary directory
+    ROSBAG2_COMPRESSION_LOG_WARN_STREAM(
+      "Could not decompress " << file << " next to it (" << e.what() <<
+        "). Decompressing it in a temporary directory.");
+  }
+  const auto directory = rcpputils::fs::create_temporary_directory("rosbag2_decompressed_");
+  temporary_directories_.push_back(directory);
+  const auto copy = directory / fs::path{file}.filename();
+  fs::copy_file(file, copy);
+  return decompressor_->decompress_uri(copy.string());
+}
 
 void SequentialCompressionReader::setup_decompression()
 {
@@ -89,7 +145,7 @@ void SequentialCompressionReader::preprocess_current_file()
 
   if (compression_mode_ == CompressionMode::FILE) {
     ROSBAG2_COMPRESSION_LOG_INFO_STREAM("Decompressing " << get_current_file().c_str());
-    *current_file_iterator_ = decompressor_->decompress_uri(get_current_file());
+    *current_file_iterator_ = decompress_file(get_current_file());
   }
 }
 

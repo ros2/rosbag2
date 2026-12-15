@@ -15,6 +15,7 @@
 #ifndef ROSBAG2_COMPRESSION__SEQUENTIAL_COMPRESSION_READER_HPP_
 #define ROSBAG2_COMPRESSION__SEQUENTIAL_COMPRESSION_READER_HPP_
 
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -70,6 +71,11 @@ public:
 
   std::shared_ptr<rosbag2_storage::SerializedBagMessage> read_next() override;
 
+  /**
+   * Close the bag and delete the files that were decompressed to read it.
+   */
+  void close() override;
+
 protected:
   /**
    * Decompress the current bagfile so that it can be opened by the storage implementation.
@@ -87,12 +93,27 @@ private:
    */
   void setup_decompression();
 
+  /**
+   * Decompress a file next to it, or in a temporary directory when that fails, for example
+   * because the bag directory is read-only.
+   *
+   * \return The path of the decompressed file.
+   */
+  std::string decompress_file(const std::string & file);
+
+  /// Delete the decompressed files and temporary directories created by this reader.
+  void remove_decompressed_files();
+
   rosbag2_compression::CompressionMode compression_mode_{
     rosbag2_compression::CompressionMode::NONE};
   std::unique_ptr<rosbag2_compression::CompressionFactory> compression_factory_{};
   std::shared_ptr<rosbag2_compression::BaseDecompressorInterface> decompressor_{};
 
   rosbag2_storage::StorageOptions storage_options_;
+
+  // Files and directories created while decompressing, deleted on close()
+  std::vector<std::filesystem::path> decompressed_files_;
+  std::vector<std::filesystem::path> temporary_directories_;
 };
 
 }  // namespace rosbag2_compression
