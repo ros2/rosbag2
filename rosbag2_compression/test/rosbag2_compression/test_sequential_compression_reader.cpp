@@ -219,6 +219,28 @@ TEST_F(SequentialCompressionReaderTest, reader_calls_create_decompressor)
   reader_->open(storage_options_, converter_options_);
 }
 
+TEST_F(SequentialCompressionReaderTest, reads_uncompressed_bag_without_decompressor)
+{
+  metadata_.compression_format = "";
+  metadata_.compression_mode = "";
+
+  auto compression_factory = std::make_unique<StrictMock<MockCompressionFactory>>();
+  EXPECT_CALL(*compression_factory, create_decompressor(_)).Times(0);
+  EXPECT_CALL(*storage_, has_next()).WillRepeatedly(Return(true));
+
+  auto sequential_reader = std::make_unique<rosbag2_compression::SequentialCompressionReader>(
+    std::move(compression_factory),
+    std::move(storage_factory_),
+    converter_factory_,
+    std::move(metadata_io_));
+
+  reader_ = std::make_unique<rosbag2_cpp::Reader>(std::move(sequential_reader));
+  EXPECT_NO_THROW(reader_->open(storage_options_, converter_options_));
+  auto message = reader_->read_next();
+  ASSERT_NE(message, nullptr);
+  EXPECT_EQ(message->topic_name, topic_with_type_.name);
+}
+
 TEST_F(SequentialCompressionReaderTest, compression_called_when_loading_split_bagfile)
 {
   metadata_.topics_with_message_count.push_back({{topic_with_type_}, 10});

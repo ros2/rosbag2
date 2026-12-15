@@ -52,9 +52,10 @@ void SequentialCompressionReader::setup_decompression()
   }
 
   compression_mode_ = compression_mode_from_string(metadata_.compression_mode);
-  rcpputils::require_true(
-    compression_mode_ != rosbag2_compression::CompressionMode::NONE,
-    "SequentialCompressionReader should not be initialized with NONE compression mode.");
+  if (compression_mode_ == rosbag2_compression::CompressionMode::NONE) {
+    // An uncompressed bag is read as is, so that one reader works for any bag.
+    return;
+  }
 
   decompressor_ = compression_factory_->create_decompressor(metadata_.compression_format);
   rcpputils::check_true(decompressor_ != nullptr, "Couldn't initialize decompressor.");
@@ -108,7 +109,7 @@ void SequentialCompressionReader::open(
 
 std::shared_ptr<rosbag2_storage::SerializedBagMessage> SequentialCompressionReader::read_next()
 {
-  if (storage_ && decompressor_) {
+  if (storage_) {
     // roll over if necessary
     has_next();
     auto message = storage_->read_next();
