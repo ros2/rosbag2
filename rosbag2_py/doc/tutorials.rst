@@ -176,7 +176,6 @@ different storage.
       # Split my_bag into two bags, one per topic, as described in split.yaml.
       rosbag2_py.bag_rewrite(
           [rosbag2_py.StorageOptions(uri='my_bag')],
-          input_config_file='',
           output_config_file='split.yaml')
       print('Done')
 

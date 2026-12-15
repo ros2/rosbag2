@@ -512,6 +512,10 @@ void bag_rewrite(
                              " input_options or input_config_file, but not both.");
   }
 
+  if (output_config_file.empty()) {
+    throw std::runtime_error("output_config_file must be provided.");
+  }
+
   std::vector<rosbag2_storage::StorageOptions> effective_input_options = input_options;
 
   // Parse input options from YAML if provided
@@ -928,9 +932,9 @@ PYBIND11_MODULE(_transport, m) {
   m.def(
     "bag_rewrite",
     &rosbag2_py::bag_rewrite,
-    py::arg("input_options"),
-    py::arg("input_config_file"),
-    py::arg("output_config_file"),
+    py::arg("input_options") = std::vector<rosbag2_storage::StorageOptions>{},
+    py::arg("input_config_file") = "",
+    py::arg("output_config_file") = "",
     py::arg("output_uri") = "",
     R"pbdoc(
       Rewrite one or more input bags into one or more output bags according to provided settings.
@@ -949,7 +953,7 @@ PYBIND11_MODULE(_transport, m) {
           Path to a YAML config file that defines `input_bags`. Default is empty.
         output_config_file (str):
           Path to a YAML config file that defines `output_bags` with StorageOptions and
-          RecordOptions.
+          RecordOptions. Required; pass it by keyword when an input argument is omitted.
         output_uri (str, optional):
           Override the output bag directory. Requires exactly one output entry, which may omit
           `uri`. An empty string preserves the destinations specified in the YAML file.
@@ -957,6 +961,7 @@ PYBIND11_MODULE(_transport, m) {
       Raises:
         RuntimeError:
           - If neither or both input sources are provided.
+          - If `output_config_file` is not provided.
           - If required YAML keys are missing or misformatted.
           - If any input bag URI does not exist.
           - If an output URI override is provided without exactly one output entry.

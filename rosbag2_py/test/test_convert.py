@@ -220,3 +220,46 @@ def test_output_uri_override_requires_one_output(tmp_path, output_count):
 
     assert not output_uri.exists()
     assert all(not uri.exists() for uri in yaml_uris)
+
+
+def _write_output_config(tmpdir, storage_id, name):
+    output_uri = tmpdir / storage_id / name
+    output_options_path = tmpdir / f'{name}.yml'
+    with output_options_path.open('w') as f:
+        f.write(f"""
+output_bags:
+- uri: {output_uri}
+  storage_id: {storage_id}
+  all_topics: true
+""")
+    return output_uri, output_options_path
+
+
+@pytest.mark.parametrize('storage_id', TESTED_STORAGE_IDS)
+def test_omitted_input_arguments(tmpdir, storage_id):
+    """The input source that is not used can be omitted, as the docstring says."""
+    bag_a_path = RESOURCES_PATH / storage_id / 'convert_a'
+
+    output_uri, output_options_path = _write_output_config(tmpdir, storage_id, 'from_options')
+    bag_rewrite(
+        [StorageOptions(uri=str(bag_a_path), storage_id=storage_id)],
+        output_config_file=str(output_options_path))
+    assert (output_uri / 'metadata.yaml').exists()
+
+    input_options_path = tmpdir / 'input.yml'
+    with input_options_path.open('w') as f:
+        f.write(f"""
+input_bags:
+- uri: {bag_a_path}
+  storage_id: {storage_id}
+""")
+    output_uri, output_options_path = _write_output_config(tmpdir, storage_id, 'from_yaml')
+    bag_rewrite(
+        input_config_file=str(input_options_path),
+        output_config_file=str(output_options_path))
+    assert (output_uri / 'metadata.yaml').exists()
+
+
+def test_missing_output_config_file():
+    with pytest.raises(RuntimeError, match='output_config_file'):
+        bag_rewrite([StorageOptions(uri='does_not_matter')])

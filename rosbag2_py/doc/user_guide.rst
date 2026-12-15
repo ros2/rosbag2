@@ -131,8 +131,8 @@ Other operations
    Converts bags, like ``ros2 bag convert``: merge, split by topic, change the
    storage or the compression, or cut a time range.
    Give the input bags either as a list of ``StorageOptions`` or as a YAML
-   file (pass ``''`` for the other one); the output bags are always described
-   in a YAML file.
+   file, and leave the other argument out; the output bags are always
+   described in a YAML file, passed as ``output_config_file``.
    The format of the YAML files is described in the
    `rosbag2 README <https://github.com/ros2/rosbag2#converting-bags>`_.
 
