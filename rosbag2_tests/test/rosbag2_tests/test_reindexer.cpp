@@ -232,6 +232,58 @@ TEST_P(ReindexTestFixture, test_multiple_unnumbered_files_ordered_by_start_time)
   EXPECT_EQ(generated_metadata.storage_identifier, GetParam());
   EXPECT_EQ(generated_metadata.relative_file_paths, renamed_names);
   EXPECT_EQ(generated_metadata.message_count, original_metadata_.message_count);
+  EXPECT_EQ(generated_metadata.starting_time, original_metadata_.starting_time);
+  EXPECT_EQ(generated_metadata.duration, original_metadata_.duration);
+}
+
+TEST_P(ReindexTestFixture, test_unnumbered_files_with_empty_file_preserves_timestamps) {
+  {
+    rosbag2_cpp::Writer writer;
+    rosbag2_storage::StorageOptions opts;
+    opts.storage_id = GetParam();
+    opts.uri = root_bag_path_.string();
+    writer.open(opts);
+    rosbag2_storage::TopicMetadata topic;
+    topic.name = "/test_topic";
+    topic.type = "std_msgs/msg/String";
+    writer.create_topic(topic);
+    std_msgs::msg::String msg;
+    msg.data = "hello";
+    rclcpp::Time stamp(1000, 0);
+    for (int i = 0; i < 5; ++i) {
+      writer.write(msg, topic.name, stamp);
+      stamp += rclcpp::Duration::from_nanoseconds(10 * 1000 * 1000);
+    }
+    // Create a trailing empty split file
+    writer.split_bagfile();
+  }
+
+  rosbag2_storage::MetadataIo metadata_io{};
+  auto original_meta = metadata_io.read_metadata(root_bag_path_.string());
+  fs::remove(root_bag_path_ / "metadata.yaml");
+  ASSERT_EQ(original_meta.relative_file_paths.size(), 2u);
+
+  auto ext = fs::path(original_meta.relative_file_paths[0]).extension().string();
+  const std::string data_file = "z_data" + ext;
+  const std::string empty_file = "a_empty" + ext;
+  fs::rename(root_bag_path_ / original_meta.relative_file_paths[0], root_bag_path_ / data_file);
+  fs::rename(root_bag_path_ / original_meta.relative_file_paths[1], root_bag_path_ / empty_file);
+
+  rosbag2_cpp::Reindexer reindexer{};
+  rosbag2_storage::StorageOptions storage_options{};
+  storage_options.uri = root_bag_path_.string();
+  reindexer.reindex(storage_options);
+
+  auto generated_metadata = metadata_io.read_metadata(root_bag_path_.string());
+  EXPECT_EQ(generated_metadata.storage_identifier, GetParam());
+  EXPECT_EQ(
+    generated_metadata.relative_file_paths,
+    (std::vector<std::string>{data_file, empty_file}));
+  EXPECT_EQ(generated_metadata.message_count, 5u);
+  EXPECT_EQ(
+    generated_metadata.starting_time.time_since_epoch().count(),
+    rclcpp::Time(1000, 0).nanoseconds());
+  EXPECT_EQ(generated_metadata.duration.count(), 40 * 1000 * 1000);
 }
 
 TEST_P(ReindexTestFixture, test_no_valid_storage_files_throws) {
@@ -249,8 +301,14 @@ TEST_P(ReindexTestFixture, test_no_valid_storage_files_throws) {
 }
 
 TEST_F(TemporaryDirectoryFixture, test_mixed_storage_formats_not_merged) {
-  auto mcap_dir = fs::path(temporary_dir_path_) / "src_mcap";
-  auto sqlite_dir = fs::path(temporary_dir_path_) / "src_sqlite";
+  if (rosbag2_test_common::kTestedStorageIDs.size() < 2) {
+    GTEST_SKIP() << "Requires at least two storage plugins to test mixed formats";
+  }
+  const std::string & first_storage_id = rosbag2_test_common::kTestedStorageIDs[0];
+  const std::string & second_storage_id = rosbag2_test_common::kTestedStorageIDs[1];
+
+  auto first_dir = fs::path(temporary_dir_path_) / "src_first";
+  auto second_dir = fs::path(temporary_dir_path_) / "src_second";
   auto mixed_dir = fs::path(temporary_dir_path_) / "mixed_bag";
   fs::create_directories(mixed_dir);
 
@@ -273,41 +331,46 @@ TEST_F(TemporaryDirectoryFixture, test_mixed_storage_formats_not_merged) {
       }
     };
 
-  write_single_bag(mcap_dir, "mcap", 5);
-  write_single_bag(sqlite_dir, "sqlite3", 7);
+  write_single_bag(first_dir, first_storage_id, 5);
+  write_single_bag(second_dir, second_storage_id, 7);
 
   rosbag2_storage::MetadataIo metadata_io{};
-  auto mcap_meta = metadata_io.read_metadata(mcap_dir.string());
-  auto sqlite_meta = metadata_io.read_metadata(sqlite_dir.string());
-  ASSERT_EQ(mcap_meta.relative_file_paths.size(), 1u);
-  ASSERT_EQ(sqlite_meta.relative_file_paths.size(), 1u);
+  auto first_meta = metadata_io.read_metadata(first_dir.string());
+  auto second_meta = metadata_io.read_metadata(second_dir.string());
+  ASSERT_EQ(first_meta.relative_file_paths.size(), 1u);
+  ASSERT_EQ(second_meta.relative_file_paths.size(), 1u);
 
-  fs::copy_file(mcap_dir / mcap_meta.relative_file_paths[0], mixed_dir / "a_rec.mcap");
-  fs::copy_file(sqlite_dir / sqlite_meta.relative_file_paths[0], mixed_dir / "b_rec.db3");
+  const std::string first_filename =
+    "a_rec" + fs::path(first_meta.relative_file_paths[0]).extension().string();
+  const std::string second_filename =
+    "b_rec" + fs::path(second_meta.relative_file_paths[0]).extension().string();
 
-  // Auto-detect picks first valid file's storage format (mcap) and skips sqlite3
+  fs::copy_file(first_dir / first_meta.relative_file_paths[0], mixed_dir / first_filename);
+  fs::copy_file(second_dir / second_meta.relative_file_paths[0], mixed_dir / second_filename);
+
+  // Auto-detect picks first valid file's storage format and skips the other format
   {
     rosbag2_cpp::Reindexer reindexer{};
     rosbag2_storage::StorageOptions opts{};
     opts.uri = mixed_dir.string();
     reindexer.reindex(opts);
     auto meta = metadata_io.read_metadata(mixed_dir.string());
-    EXPECT_EQ(meta.storage_identifier, "mcap");
-    EXPECT_EQ(meta.relative_file_paths, std::vector<std::string>{"a_rec.mcap"});
+    EXPECT_EQ(meta.storage_identifier, first_storage_id);
+    EXPECT_EQ(meta.relative_file_paths, std::vector<std::string>{first_filename});
     EXPECT_EQ(meta.message_count, 5u);
     fs::remove(mixed_dir / "metadata.yaml");
   }
 
-  // Explicit storage_id = "sqlite3" keeps only sqlite3 and skips mcap
+  // Explicit storage_id keeps only the requested format and skips the other
   {
     rosbag2_cpp::Reindexer reindexer{};
     rosbag2_storage::StorageOptions opts{};
     opts.uri = mixed_dir.string();
-    opts.storage_id = "sqlite3";
+    opts.storage_id = second_storage_id;
     reindexer.reindex(opts);
     auto meta = metadata_io.read_metadata(mixed_dir.string());
-    EXPECT_EQ(meta.storage_identifier, "sqlite3");
-    EXPECT_EQ(meta.relative_file_paths, std::vector<std::string>{"b_rec.db3"});
+    EXPECT_EQ(meta.storage_identifier, second_storage_id);
+    EXPECT_EQ(meta.relative_file_paths, std::vector<std::string>{second_filename});
     EXPECT_EQ(meta.message_count, 7u);
   }
 }

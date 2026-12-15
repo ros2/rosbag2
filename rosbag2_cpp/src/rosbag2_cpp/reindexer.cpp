@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -31,6 +32,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -124,8 +127,11 @@ bool Reindexer::compare_relative_file(
 /// Retrieve bag storage files from the bag directory.
 /**
  * @param base_folder: The bag directory that contains all the bag storage files
- * @param output: A vector to save the discovered files inside of
- *    The files will be `emplace_back`-ed on the passed vector
+ * @param output: A vector to save the discovered files inside of.
+ *    If standard numbered files are found, they are appended and sorted by file number.
+ *    Otherwise, `output` is populated with all regular non-metadata candidate files sorted by name.
+ * @return True if files matched the standard numbered naming convention, false if fallback
+ *    discovery was used.
  */
 bool Reindexer::get_bag_files(
   const fs::path & base_folder,
@@ -142,7 +148,8 @@ bool Reindexer::get_bag_files(
 
   // Get all file names in directory
   for (const auto & entry : fs::directory_iterator(base_folder)) {
-    if (!entry.is_regular_file()) {
+    std::error_code ec;
+    if (!entry.is_regular_file(ec) || ec) {
       continue;
     }
     auto found_file = entry.path().filename();
@@ -205,8 +212,12 @@ void Reindexer::init_metadata(
 /**
  * Collects the topic metadata, `starting_time`, and `duration` portions of the `BagMetadata`
  * being constructed
- * @param: files The list of bag files to reindex
- * @param: storage_options Used to construct the `Reader` needed to parse the bag files
+ * @param files: The list of bag files to reindex
+ * @param bag_reader: The `SequentialReader` used to parse the bag files
+ * @param storage_options: Used to configure the `Reader` needed to parse the bag files
+ * @param matched_naming_convention: True if `files` matched standard numbered naming conventions;
+ *    false if fallback discovery was used (allowing unrecognized or mismatched-format files to be
+ *    skipped and ordering valid files chronologically)
  */
 void Reindexer::aggregate_metadata(
   const std::vector<fs::path> & files,
@@ -219,6 +230,7 @@ void Reindexer::aggregate_metadata(
     std::chrono::time_point<std::chrono::high_resolution_clock>::min();
   std::chrono::time_point<std::chrono::high_resolution_clock> ending_time =
     std::chrono::time_point<std::chrono::high_resolution_clock>::min();
+  bool has_timestamp_bounds = false;
   using FileWithStartTime =
     std::pair<std::chrono::time_point<std::chrono::high_resolution_clock>, std::string>;
   std::vector<FileWithStartTime> fallback_valid_files;
@@ -245,9 +257,9 @@ void Reindexer::aggregate_metadata(
         bag_reader->open(temp_so, blank_converter_options);
       } catch (const std::exception & e) {
         bag_reader->close();
-        static constexpr const char * kNoStoragePrefix =
+        static constexpr std::string_view kNoStoragePrefix =
           "No storage could be initialized for the input URI:";
-        if (std::string(e.what()).rfind(kNoStoragePrefix, 0) != 0) {
+        if (std::string_view(e.what()).rfind(kNoStoragePrefix, 0) != 0) {
           throw;
         }
         ROSBAG2_CPP_LOG_WARN_STREAM(
@@ -259,6 +271,8 @@ void Reindexer::aggregate_metadata(
     }
 
     auto temp_metadata = bag_reader->get_metadata();
+    const bool is_empty_fallback_file =
+      !matched_naming_convention && temp_metadata.message_count == 0;
     if (!matched_naming_convention) {
       if (expected_storage_id.empty()) {
         expected_storage_id = temp_metadata.storage_identifier;
@@ -270,8 +284,10 @@ void Reindexer::aggregate_metadata(
         bag_reader->close();
         continue;
       }
-      fallback_valid_files.emplace_back(
-        temp_metadata.starting_time, f_.filename().generic_string());
+      const auto sort_key = is_empty_fallback_file ?
+        std::chrono::time_point<std::chrono::high_resolution_clock>::max() :
+        temp_metadata.starting_time;
+      fallback_valid_files.emplace_back(sort_key, f_.filename().generic_string());
     }
     metadata_.bag_size += fs::file_size(f_);
     metadata_.storage_identifier = temp_metadata.storage_identifier;
@@ -287,8 +303,11 @@ void Reindexer::aggregate_metadata(
       }
     }
 
-    metadata_.starting_time = std::min(temp_metadata.starting_time, metadata_.starting_time);
-    ending_time = std::max(ending_time, temp_metadata.starting_time + temp_metadata.duration);
+    if (!is_empty_fallback_file) {
+      metadata_.starting_time = std::min(temp_metadata.starting_time, metadata_.starting_time);
+      ending_time = std::max(ending_time, temp_metadata.starting_time + temp_metadata.duration);
+      has_timestamp_bounds = true;
+    }
     ROSBAG2_CPP_LOG_DEBUG_STREAM("New duration: " + std::to_string(metadata_.duration.count()));
     metadata_.message_count += temp_metadata.message_count;
 
@@ -337,11 +356,15 @@ void Reindexer::aggregate_metadata(
     std::sort(fallback_valid_files.begin(), fallback_valid_files.end());
     metadata_.relative_file_paths.clear();
     metadata_.relative_file_paths.reserve(fallback_valid_files.size());
-    for (const auto & [_, filename] : fallback_valid_files) {
-      metadata_.relative_file_paths.push_back(filename);
+    for (const auto & entry : fallback_valid_files) {
+      metadata_.relative_file_paths.push_back(entry.second);
     }
   }
 
+  if (!has_timestamp_bounds) {
+    metadata_.starting_time = std::chrono::time_point<std::chrono::high_resolution_clock>{};
+    ending_time = metadata_.starting_time;
+  }
   metadata_.duration = ending_time - metadata_.starting_time;
 
   // Convert the topic map into topic metadata
@@ -372,7 +395,7 @@ void Reindexer::reindex(const rosbag2_storage::StorageOptions & storage_options)
     throw std::runtime_error("No storage files found for reindexing. Abort");
   }
 
-  init_metadata(files, storage_options);
+  init_metadata(matched_naming_convention ? files : std::vector<fs::path>{}, storage_options);
   ROSBAG2_CPP_LOG_DEBUG_STREAM("Completed init_metadata");
 
   // Collect all metadata from files
