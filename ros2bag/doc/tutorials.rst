@@ -175,11 +175,14 @@ detected.
 
       $ ros2 bag info snap_bag
       ...
+      Duration:          3.999555855s
+      Start:             Dec 15 2026 17:04:07.838584186 (1797350647.838584186)
+      End:               Dec 15 2026 17:04:11.838140041 (1797350651.838140041)
       Messages:          5
       Topic information: Topic: /chatter | Type: example_interfaces/msg/String | Count: 5 | Serialization Format: cdr
 
    Only the 5 messages of the last 5 seconds before the snapshot were
-   written.
+   written, and the start, end and duration are those of these messages.
    Call the service again to write more snapshots to the same bag.
 
 Controlling the playback
