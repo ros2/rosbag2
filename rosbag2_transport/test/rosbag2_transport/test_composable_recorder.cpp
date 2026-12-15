@@ -326,6 +326,7 @@ TEST_P(ComposableRecorderTests, recorder_can_parse_parameters_from_file) {
     _SRC_RESOURCES_DIR_PATH "/qos_profile_overrides.yaml");
   opts.append_parameter_override("storage.uri", root_bag_path_.generic_string());
   opts.append_parameter_override("storage.storage_id", GetParam());
+  opts.append_parameter_override("record.start_recording", false);
 
   auto recorder = std::make_shared<MockComposableRecorder>(opts, "recorder_params_node");
   EXPECT_FALSE(fs::exists(root_bag_path_));
