@@ -112,3 +112,11 @@ class TestStorageStructs(unittest.TestCase):
             }
         )
         assert metadata
+
+    def test_bag_metadata_repr_shows_compression(self):
+        metadata = BagMetadata(storage_identifier='mcap')
+        assert 'Compression:' not in repr(metadata)
+
+        metadata.compression_format = 'zstd'
+        metadata.compression_mode = 'FILE'
+        assert 'Compression:       zstd (file mode)\n' in repr(metadata)

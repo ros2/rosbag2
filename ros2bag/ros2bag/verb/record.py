@@ -280,8 +280,9 @@ def add_recorder_arguments(parser: ArgumentParser) -> None:
     # TODO(emersonknapp) this configuration will be moved down to implementing plugins
     parser.add_argument(
         '--compression-queue-size', type=int, default=1,
-        help='Number of files or messages that may be queued for compression '
-             'before being dropped.  Default is %(default)d.')
+        help='Number of messages that may be queued for compression before being dropped, '
+             'with --compression-mode message. With 0, no message is dropped and the recorder '
+             'waits for the compression instead. Default is %(default)d.')
     parser.add_argument(
         '--compression-threads', type=int, default=0,
         help='Number of files or messages that may be compressed in parallel. '
@@ -305,7 +306,7 @@ def add_recorder_arguments(parser: ArgumentParser) -> None:
         '--compression-format', type=str, default='',
         choices=get_registered_compressors(),
         help='Choose the compression format/algorithm. '
-             'Has no effect if no compression mode is chosen. Default: %(default)s.')
+             'Required with --compression-mode, and not allowed without it.')
 
 
 def check_necessary_argument(args):
@@ -375,6 +376,11 @@ def validate_parsed_arguments(args, uri) -> str:
     if args.compression_format and args.compression_mode == 'none':
         return print_error('Invalid choice: Cannot specify compression format '
                            'without a compression mode.')
+
+    if args.compression_mode != 'none' and not args.compression_format:
+        return print_error(f'--compression-mode {args.compression_mode} needs a '
+                           '--compression-format, one of: '
+                           f"{', '.join(sorted(get_registered_compressors()))}.")
 
     if args.compression_queue_size < 0:
         return print_error('Compression queue size must be at least 0.')

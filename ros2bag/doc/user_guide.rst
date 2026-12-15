@@ -114,11 +114,16 @@ Compression
 ``--compression-format``
    The compressor, ``zstd``.
    ``ros2 bag list compressor`` shows the installed ones.
-``--compression-queue-size``, ``--compression-threads``, ``--compression-threads-priority``
+``--compression-queue-size``
+   With ``message``, the number of messages waiting to be compressed before
+   the oldest is dropped, 1 by default.
+   With ``0`` no message is dropped and the recorder waits for the compression.
+``--compression-threads``, ``--compression-threads-priority``
    Tune the compression threads.
 
 Give both mode and format, for example
-``--compression-mode file --compression-format zstd``.
+``--compression-mode file --compression-format zstd``; a mode without a
+format is an error.
 With ``file`` the storage files get the ``.zstd`` extension.
 
 The MCAP storage can also compress its chunks, which keeps the file indexed.
@@ -363,6 +368,8 @@ Show the contents of a bag:
 .. code-block:: console
 
    $ ros2 bag info my_bag
+
+For a compressed bag, a ``Compression:`` line shows the format and the mode.
 
 ``-t, --topic-name``
    Print only the topic names.
