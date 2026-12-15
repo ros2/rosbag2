@@ -26,6 +26,8 @@ from rosbag2_py import (
     CompressionOptions,
     SequentialCompressionReader,
     SequentialCompressionWriter,
+    SequentialReader,
+    SequentialWriter,
     TopicMetadata,
 )
 from rosbag2_test_common import TESTED_STORAGE_IDS
@@ -125,3 +127,49 @@ def test_sequential_compression(tmp_path, storage_id):
             assert send_ts == msg_counter * 100
 
         msg_counter += 1
+
+
+def _write_bag(bag_path, storage_id, compression_mode=None):
+    storage_options, converter_options = get_rosbag_options(bag_path, storage_id)
+    if compression_mode is None:
+        writer = SequentialWriter()
+    else:
+        writer = SequentialCompressionWriter(CompressionOptions(
+            compression_format='zstd', compression_mode=compression_mode))
+    writer.open(storage_options, converter_options)
+    writer.create_topic(TopicMetadata(
+        id=0, name='/chatter', type='std_msgs/msg/String', serialization_format='cdr'))
+    for i in range(3):
+        writer.write('/chatter', serialize_message(String(data=f'Hello {i}')), i * 100)
+    del writer
+
+
+def _read_strings(reader, bag_path, storage_id):
+    storage_options, converter_options = get_rosbag_options(bag_path, storage_id)
+    reader.open(storage_options, converter_options)
+    messages = []
+    while reader.has_next():
+        _, data, _, _ = reader.read_next_ext()
+        messages.append(deserialize_message(data, String).data)
+    return messages
+
+
+@pytest.mark.parametrize('storage_id', TESTED_STORAGE_IDS)
+def test_compression_reader_reads_uncompressed_bag(tmp_path, storage_id):
+    """Check that the compression reader also reads uncompressed bags."""
+    bag_path = os.path.join(tmp_path, 'uncompressed')
+    _write_bag(bag_path, storage_id)
+    messages = _read_strings(SequentialCompressionReader(), bag_path, storage_id)
+    assert messages == ['Hello 0', 'Hello 1', 'Hello 2']
+
+
+@pytest.mark.parametrize('storage_id', TESTED_STORAGE_IDS)
+@pytest.mark.parametrize('compression_mode', [CompressionMode.FILE, CompressionMode.MESSAGE])
+def test_reader_rejects_compressed_bag(tmp_path, storage_id, compression_mode):
+    """Check that the plain reader rejects compressed bags with a clear error."""
+    bag_path = os.path.join(tmp_path, 'compressed')
+    _write_bag(bag_path, storage_id, compression_mode)
+    with pytest.raises(RuntimeError, match='SequentialCompressionReader'):
+        _read_strings(SequentialReader(), bag_path, storage_id)
+    messages = _read_strings(SequentialCompressionReader(), bag_path, storage_id)
+    assert messages == ['Hello 0', 'Hello 1', 'Hello 2']

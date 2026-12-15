@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <algorithm>
+#include <cctype>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -24,6 +25,7 @@
 #include "rosbag2_cpp/readers/sequential_reader.hpp"
 #include "rosbag2_cpp/reader.hpp"
 #include "rosbag2_storage/message_definition.hpp"
+#include "rosbag2_storage/metadata_io.hpp"
 #include "rosbag2_storage/storage_interfaces/read_only_interface.hpp"
 #include "rosbag2_storage/storage_interfaces/read_write_interface.hpp"
 #include "rosbag2_storage/storage_filter.hpp"
@@ -59,6 +61,25 @@ public:
   }
 };
 
+/// SequentialReader cannot decompress: give a clear error for a compressed bag,
+/// instead of returning compressed data or failing to open the storage.
+void check_bag_is_not_compressed(const std::string & uri)
+{
+  rosbag2_storage::MetadataIo metadata_io;
+  if (!metadata_io.metadata_file_exists(uri)) {
+    return;
+  }
+  const auto metadata = metadata_io.read_metadata(uri);
+  std::string mode = metadata.compression_mode;
+  std::transform(mode.begin(), mode.end(), mode.begin(), ::toupper);
+  if (!mode.empty() && mode != "NONE") {
+    throw std::runtime_error(
+            "Bag '" + uri + "' is compressed (mode: " + metadata.compression_mode +
+            ", format: " + metadata.compression_format + "). "
+            "Use SequentialCompressionReader to read it.");
+  }
+}
+
 std::unordered_set<std::string> get_registered_readers()
 {
   std::unordered_set<std::string> combined_plugins = rosbag2_cpp::plugins::get_class_plugins
@@ -83,12 +104,19 @@ PYBIND11_MODULE(_reader, m) {
 
   pybind11::class_<PyReader>(m, "SequentialReader")
   .def(pybind11::init())
-  .def("open_uri", pybind11::overload_cast<const std::string &>(&PyReader::open))
   .def(
-    "open",
-    pybind11::overload_cast<
-      const rosbag2_storage::StorageOptions &, const rosbag2_cpp::ConverterOptions &
-    >(&PyReader::open))
+    "open_uri", [](PyReader & reader, const std::string & uri) {
+      rosbag2_py::check_bag_is_not_compressed(uri);
+      reader.open(uri);
+    })
+  .def(
+    "open", [](
+      PyReader & reader,
+      const rosbag2_storage::StorageOptions & storage_options,
+      const rosbag2_cpp::ConverterOptions & converter_options) {
+      rosbag2_py::check_bag_is_not_compressed(storage_options.uri);
+      reader.open(storage_options, converter_options);
+    })
   .def("close", &PyReader::close)
   .def("set_read_order", &PyReader::set_read_order)
   .def("read_next_ext", &PyReader::read_next_ext)

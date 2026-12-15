@@ -77,9 +77,9 @@ Reading
    The older ``read_next()``, which returned only the receive timestamp, has
    been removed.
 
-Bags written with file compression must be read with
-``SequentialCompressionReader``, which has the same methods.
-``SequentialReader`` cannot open them.
+Compressed bags must be read with ``SequentialCompressionReader``, which has
+the same methods and also reads uncompressed bags, so it works for any bag.
+``SequentialReader`` cannot decompress: it gives an error for a compressed bag.
 
 To read only part of a bag:
 
