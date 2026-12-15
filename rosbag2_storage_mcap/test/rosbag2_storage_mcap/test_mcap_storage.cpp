@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "mcap/reader.hpp"
 #include "rclcpp/qos.hpp"
 #include "rclcpp/serialization.hpp"
 #include "rclcpp/serialized_message.hpp"
@@ -326,5 +327,84 @@ TEST_F(TemporaryDirectoryFixture, can_write_mcap_with_zstd_configured_from_yaml)
     std::vector<rosbag2_storage::MessageDefinition> definitions;
     reader->get_all_message_definitions(definitions);
     EXPECT_THAT(definitions, ElementsAreArray({definition}));
+  }
+}
+
+namespace
+{
+// Write a few messages to a new MCAP bag with the given preset profile and
+// return the path of the file.
+std::filesystem::path write_bag_with_preset(const std::filesystem::path & dir,
+                                            const std::string & preset_profile)
+{
+  const auto uri = dir / ("bag_" + preset_profile);
+  rosbag2_storage::StorageOptions options;
+  options.uri = uri.generic_string();
+  options.storage_id = "mcap";
+  options.storage_preset_profile = preset_profile;
+  rosbag2_storage::TopicMetadata topic_metadata;
+  topic_metadata.name = "test_topic";
+  topic_metadata.type = "std_msgs/msg/String";
+  topic_metadata.serialization_format = "cdr";
+  const rosbag2_storage::MessageDefinition definition = {"std_msgs/msg/String", "ros2msg",
+                                                         "string data", ""};
+
+  rosbag2_storage::StorageFactory factory;
+  auto writer = factory.open_read_write(options);
+  writer->create_topic(topic_metadata, definition);
+
+  rclcpp::Serialization<std_msgs::msg::String> serialization;
+  std_msgs::msg::String msg;
+  msg.data = "Test Message";
+  rclcpp::SerializedMessage serialized_msg;
+  serialization.serialize_message(&msg, &serialized_msg);
+  for (int i = 0; i < 10; ++i) {
+    auto bag_msg = std::make_shared<rosbag2_storage::SerializedBagMessage>();
+    bag_msg->serialized_data = std::shared_ptr<rcutils_uint8_array_t>(
+      const_cast<rcutils_uint8_array_t *>(&serialized_msg.get_rcl_serialized_message()),
+      [](rcutils_uint8_array_t * /* data */) {});
+    bag_msg->recv_timestamp = 100 + i;
+    bag_msg->topic_name = topic_metadata.name;
+    writer->write_message(bag_msg);
+  }
+  return uri.generic_string() + ".mcap";
+}
+
+// Return the CRC of the uncompressed data of every chunk in an MCAP file.
+std::vector<uint32_t> read_chunk_crcs(const std::filesystem::path & path)
+{
+  mcap::McapReader reader;
+  EXPECT_TRUE(reader.open(path.generic_string()).ok());
+  EXPECT_TRUE(reader.readSummary(mcap::ReadSummaryMethod::NoFallbackScan).ok());
+  std::vector<uint32_t> crcs;
+  for (const auto & chunk_index : reader.chunkIndexes()) {
+    mcap::Record record;
+    EXPECT_TRUE(
+      mcap::McapReader::ReadRecord(*reader.dataSource(), chunk_index.chunkStartOffset, &record)
+        .ok());
+    mcap::Chunk chunk;
+    EXPECT_TRUE(mcap::McapReader::ParseChunk(record, &chunk).ok());
+    crcs.push_back(chunk.uncompressedCrc);
+  }
+  reader.close();
+  return crcs;
+}
+}  // namespace
+
+TEST_F(TemporaryDirectoryFixture, zstd_small_preset_writes_chunk_crcs)
+{
+  const auto crcs = read_chunk_crcs(write_bag_with_preset(temporary_dir_path_, "zstd_small"));
+  ASSERT_FALSE(crcs.empty());
+  for (const auto crc : crcs) {
+    EXPECT_NE(crc, 0u);
+  }
+}
+
+TEST_F(TemporaryDirectoryFixture, zstd_fast_preset_does_not_write_chunk_crcs)
+{
+  const auto crcs = read_chunk_crcs(write_bag_with_preset(temporary_dir_path_, "zstd_fast"));
+  ASSERT_FALSE(crcs.empty());
+  for (const auto crc : crcs) {
+    EXPECT_EQ(crc, 0u);
   }
 }
