@@ -94,3 +94,22 @@ TEST(TestPlayerServiceClientManager, register_when_queue_is_full_drops_completed
       registered)) << "register_request_future() did not return (deadlock)";
   EXPECT_TRUE(registered);
 }
+
+TEST(TestPlayerServiceClientManager, queue_cleanup_drops_every_timed_out_request)
+{
+  // With a zero timeout, every request registered before the cleanup has timed out.
+  auto manager = std::make_shared<PlayerServiceClientManager>(0s, 2);
+  std::promise<rclcpp::GenericClient::SharedResponse> older_promise;
+  std::promise<rclcpp::GenericClient::SharedResponse> newer_promise;
+  ASSERT_TRUE(
+    manager->register_request_future(make_future_and_request_id(older_promise, 1), {}));
+  std::this_thread::sleep_for(2ms);
+  ASSERT_TRUE(
+    manager->register_request_future(make_future_and_request_id(newer_promise, 2), {}));
+  std::this_thread::sleep_for(2ms);
+
+  // The queue is at its limit, so this runs the cleanup and drops both pending requests.
+  EXPECT_FALSE(manager->request_future_queue_is_full());
+  // Nothing is left to wait for, including the newest timed out request.
+  EXPECT_TRUE(manager->wait_for_sent_requests_to_finish(nullptr, 10ms));
+}

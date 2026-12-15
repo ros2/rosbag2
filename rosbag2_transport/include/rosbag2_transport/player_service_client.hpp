@@ -32,7 +32,6 @@
 #include "rcutils/allocator.h"
 
 #include "rosbag2_cpp/service_utils.hpp"
-#include "rosbag2_transport/visibility_control.hpp"
 #include "rosidl_runtime_c/message_type_support_struct.h"
 #include "rosidl_typesupport_introspection_cpp/message_introspection.hpp"
 #include "service_msgs/msg/service_event_info.hpp"
@@ -101,16 +100,13 @@ private:
 class PlayerServiceClientManager final
 {
 public:
-  ROSBAG2_TRANSPORT_PUBLIC
   explicit PlayerServiceClientManager(
     std::chrono::seconds request_future_timeout = std::chrono::minutes(30),
     size_t maximum_request_future_queue = 100);
 
   // Timeout future will be discarded and check queue.
-  ROSBAG2_TRANSPORT_PUBLIC
   bool request_future_queue_is_full();
 
-  ROSBAG2_TRANSPORT_PUBLIC
   bool register_request_future(
     rclcpp::GenericClient::FutureAndRequestId && future_and_request_id,
     std::weak_ptr<rclcpp::GenericClient> client);
@@ -121,7 +117,6 @@ public:
   /// and timeout will be due per each client.
   /// \param timeout - Timeout in fraction of seconds to wait for.
   /// \return true if service requests successfully finished, otherwise false.
-  ROSBAG2_TRANSPORT_PUBLIC
   bool wait_for_sent_requests_to_finish(
     std::shared_ptr<rclcpp::GenericClient> client,
     std::chrono::duration<double> timeout = std::chrono::seconds(5));
@@ -132,15 +127,14 @@ private:
   using FutureAndRequestIdAndClient =
     std::pair<FutureAndRequestIdSharedPtr, std::weak_ptr<rclcpp::GenericClient>>;
   std::map<time_point, FutureAndRequestIdAndClient> request_futures_list_;
-  std::mutex request_futures_list_mutex_;
+  // Recursive, since the public methods call each other and the cleanup helpers with it held.
+  std::recursive_mutex request_futures_list_mutex_;
 
   std::chrono::seconds request_future_timeout_;
   size_t maximum_request_future_queue_;
 
-  // Caller must hold request_futures_list_mutex_.
   void remove_complete_request_future();
 
-  // Caller must hold request_futures_list_mutex_.
   void remove_all_timeout_request_future();
 };
 
