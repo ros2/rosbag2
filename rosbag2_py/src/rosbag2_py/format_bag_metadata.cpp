@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <ctime>
@@ -383,6 +385,15 @@ std::string format_bag_meta_data(
   info_stream << "Bag size:          " << format_file_size(
     metadata.bag_size) << std::endl;
   info_stream << "Storage id:        " << metadata.storage_identifier << std::endl;
+  if (!metadata.compression_mode.empty()) {
+    // Only for compressed bags, the output of uncompressed bags doesn't change
+    std::string compression_mode = metadata.compression_mode;
+    std::transform(
+      compression_mode.begin(), compression_mode.end(), compression_mode.begin(),
+      [](unsigned char c) {return std::tolower(c);});
+    info_stream << "Compression:       " << metadata.compression_format <<
+      " (" << compression_mode << " mode)" << std::endl;
+  }
   info_stream << "ROS Distro:        " << ros_distro << std::endl;
   info_stream << "Duration:          " << format_duration(
     metadata.duration)["time_in_sec"] << "s" << std::endl;
