@@ -580,10 +580,14 @@ RecorderImpl::RecorderImpl(
       [this](KeyboardHandler::KeyCode /*key_code*/,
       KeyboardHandler::KeyModifiers /*key_modifiers*/) {this->toggle_paused();},
       Recorder::kPauseResumeToggleKey);
-    // show instructions
-    RCLCPP_INFO_STREAM(
-      node->get_logger(),
-      "Press " << key_str << " for pausing/resuming");
+    // The handle is invalid when the keyboard can't be read, for example without a terminal:
+    // don't show the key then.
+    if (toggle_paused_key_callback_handle_ != KeyboardHandler::invalid_handle) {
+      // show instructions
+      RCLCPP_INFO_STREAM(
+        node->get_logger(),
+        "Press " << key_str << " for pausing/resuming");
+    }
   }
 
   read_static_topics();
