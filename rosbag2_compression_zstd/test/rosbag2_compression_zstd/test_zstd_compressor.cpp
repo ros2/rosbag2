@@ -280,6 +280,45 @@ TEST_F(CompressionHelperFixture, zstd_decompress_fails_on_bad_uri)
     "Expected decompress_uri(\"" << bad_uri << "\") to fail!";
 }
 
+// Expect `function` to throw a std::runtime_error whose message names `expected_uri`
+template<typename F>
+void expect_error_names_file(F function, const std::string & expected_uri)
+{
+  try {
+    function();
+    FAIL() << "Expected a std::runtime_error";
+  } catch (const std::runtime_error & e) {
+    EXPECT_NE(std::string{e.what()}.find("\"" + expected_uri + "\" for binary writing"),
+      std::string::npos) << e.what();
+  }
+}
+
+TEST_F(CompressionHelperFixture, zstd_compress_error_names_the_output_file)
+{
+  const auto uri = (fs::path(temporary_dir_path_) / "file4.txt").generic_string();
+  create_garbage_file(uri);
+  auto compressor = rosbag2_compression_zstd::ZstdCompressor{};
+  // A directory with the name of the output file can't be opened for writing
+  const auto compressed_uri = uri + "." + compressor.get_compression_identifier();
+  fs::create_directory(compressed_uri);
+
+  expect_error_names_file([&]() {compressor.compress_uri(uri);}, compressed_uri);
+}
+
+TEST_F(CompressionHelperFixture, zstd_decompress_error_names_the_output_file)
+{
+  const auto uri = (fs::path(temporary_dir_path_) / "file5.txt").generic_string();
+  create_garbage_file(uri);
+  auto compressor = rosbag2_compression_zstd::ZstdCompressor{};
+  const auto compressed_uri = compressor.compress_uri(uri);
+  // A directory with the name of the output file can't be opened for writing
+  fs::remove(uri);
+  fs::create_directory(uri);
+
+  auto decompressor = rosbag2_compression_zstd::ZstdDecompressor{};
+  expect_error_names_file([&]() {decompressor.decompress_uri(compressed_uri);}, uri);
+}
+
 TEST_F(CompressionHelperFixture, zstd_compress_serialized_bag_message)
 {
   auto msg = std::make_unique<rosbag2_storage::SerializedBagMessage>();

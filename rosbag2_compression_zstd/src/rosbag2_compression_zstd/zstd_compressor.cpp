@@ -63,7 +63,7 @@ std::string ZstdCompressor::compress_uri(const std::string & uri)
   std::ofstream output(compressed_uri, std::ios::out | std::ios::binary);
   if (!output.is_open()) {
     std::stringstream errmsg;
-    errmsg << "Failed to open file: \"" << uri <<
+    errmsg << "Failed to open file: \"" << compressed_uri <<
       "\" for binary writing! errno(" << errno << ")";
 
     throw std::runtime_error{errmsg.str()};
