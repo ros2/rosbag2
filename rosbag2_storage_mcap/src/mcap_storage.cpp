@@ -45,6 +45,7 @@
 #include <mutex>
 #include <optional>
 #include <regex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -79,13 +80,16 @@
     {                                                                       \
       static const std::pair<KEY_TYPE, VALUE_TYPE> mapping[] = __VA_ARGS__; \
       const auto val = node.as<VALUE_TYPE>();                               \
+      std::string valid;                                                    \
       for (const auto & m : mapping) {                                      \
         if (m.second == val) {                                              \
           e = m.first;                                                      \
           return true;                                                      \
         }                                                                   \
+        valid += (valid.empty() ? "" : ", ") + m.second;                    \
       }                                                                     \
-      return false;                                                         \
+      const std::string what = "invalid value '" + val + "'";               \
+      throw Exception(node.Mark(), what + ", valid values are: " + valid);  \
     }                                                                       \
   }
 
@@ -119,8 +123,27 @@ template <>
 struct convert<McapWriterOptions>
 {
   // NOTE: when updating this struct, also update documentation in README.md
+  // and the list of known keys below.
   static bool decode(const Node & node, McapWriterOptions & o)
   {
+    // Warn about keys that are not options, for example a misspelled key,
+    // which would otherwise be ignored without notice.
+    static const std::set<std::string> known_keys = {
+      "noChunkCRC",         "noAttachmentCRC",   "enableDataCRC",    "noSummaryCRC",
+      "noChunking",         "noMessageIndex",    "noSummary",        "chunkSize",
+      "compression",        "compressionLevel",  "forceCompression", "noRepeatedSchemas",
+      "noRepeatedChannels", "noAttachmentIndex", "noMetadataIndex",  "noChunkIndex",
+      "noStatistics",       "noSummaryOffsets"};
+    if (node.IsMap()) {
+      for (const auto & item : node) {
+        const auto key = item.first.as<std::string>();
+        if (known_keys.count(key) == 0) {
+          RCUTILS_LOG_WARN_NAMED("rosbag2_storage_mcap",
+                                 "Ignoring unknown key '%s' in the MCAP storage config file",
+                                 key.c_str());
+        }
+      }
+    }
     optional_assign<bool>(node, "noChunkCRC", o.noChunkCRC);
     optional_assign<bool>(node, "noAttachmentCRC", o.noAttachmentCRC);
     optional_assign<bool>(node, "enableDataCRC", o.enableDataCRC);

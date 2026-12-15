@@ -112,8 +112,10 @@ Storage configuration file
 
 The file is a YAML map with any of these keys; the booleans are ``true`` or
 ``false``.
-Keys that are not listed are ignored without a warning, so check their
-spelling.
+Keys that are not listed are ignored with a warning, for example a misspelled
+key.
+A value that is not valid stops the recording with an error that lists the
+valid values.
 
 ``chunkSize``: bytes, default ``786432``
    Target uncompressed size of a chunk.
@@ -173,11 +175,19 @@ Example:
 
    $ ros2 bag record -o my_bag --topics /image --storage-config-file mcap_options.yaml
 
-A value that is not valid stops the recording, for example:
+A value that is not valid stops the recording, for example with
+``compression: "zstd"``:
 
 .. code-block:: text
 
-   Error: yaml-cpp: error at line 1, column 14: Failed to convert field 'compression'
+   Error: yaml-cpp: error at line 1, column 14: Failed to convert field 'compression': yaml-cpp: error at line 1, column 14: invalid value 'zstd', valid values are: None, Lz4, Zstd
+
+A key that is not an option, for example ``compresion: "Zstd"``, is ignored
+with a warning:
+
+.. code-block:: text
+
+   [WARN] [...] [rosbag2_storage_mcap]: Ignoring unknown key 'compresion' in the MCAP storage config file
 
 Chunk compression and rosbag2 compression
 -----------------------------------------

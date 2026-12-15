@@ -43,7 +43,7 @@ To configure details of the MCAP writer for `ros2 bag record`, use the `--storag
 
 The plugin writes chunks of 768 KiB without compression and without chunk CRCs unless you change it (`compression: "None"`, `noChunkCRC: true`).
 Settings from `--storage-preset-profile` are applied first, and the configuration file is applied on top of them.
-Unknown keys are ignored without a warning, and the values are case sensitive.
+Unknown keys are ignored with a warning. The values are case sensitive, and a value that is not valid stops with an error that lists the valid values.
 
 | Field | Type / Values | Description |
 | ----- | ------------- | ----------- |
