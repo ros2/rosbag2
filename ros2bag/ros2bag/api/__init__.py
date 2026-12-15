@@ -170,7 +170,7 @@ def check_not_negative_int(arg: str) -> int:
             raise ArgumentTypeError(f'Value {value} is less than zero.')
         return value
     except ValueError:
-        raise ArgumentTypeError('{} is not the valid type (int)'.format(value))
+        raise ArgumentTypeError('{} is not the valid type (int)'.format(arg))
 
 
 def add_standard_reader_args(parser: ArgumentParser) -> None:
@@ -311,7 +311,7 @@ def add_writer_storage_plugin_extensions(parser: ArgumentParser) -> None:
             [('none', 'Default writer configuration.')]
     except AttributeError:
         print(f'Storage plugin {plugin_id} does not provide function "get_preset_profiles".')
-        preset_profiles = ['none']
+        preset_profiles = [('none', 'Default writer configuration.')]
     default_preset_profile = preset_profiles[0][0]
     parser.add_argument(
         '--storage-preset-profile', type=str, default=default_preset_profile,

@@ -39,6 +39,10 @@ from rosbag2_py import StorageOptions
 import yaml
 
 
+# Serialization format of the rmw implementations of ROS 2
+RMW_SERIALIZATION_FORMAT = 'cdr'
+
+
 def split_key_value(entry, default_value=''):
     """Split a 'key=value' string. Returns (key, value) or (entry, default_value) if no '='."""
     if '=' in entry:
@@ -93,6 +97,9 @@ def add_recorder_arguments(parser: ArgumentParser) -> None:
         for f in serialization_choices
         if f.endswith(converter_suffix)
     }
+    # The format of the rmw needs no converter plugin. It is 'cdr' for all the rmw
+    # implementations of ROS 2.
+    serialization_choices.add(RMW_SERIALIZATION_FORMAT)
 
     # Base output
     parser.add_argument(
@@ -324,8 +331,8 @@ def check_necessary_argument(args):
 def validate_parsed_arguments(args, uri) -> str:
     if not check_necessary_argument(args):
         return print_error('Need to specify at least one option out of --all, --all-topics, '
-                           '--all-services, --services, --topics, --topic-types,'
-                           '--static-topics-path or --regex')
+                           '--all-services, --all-actions, --services, --actions, --topics, '
+                           '--topic-types, --static-topics-path or --regex')
 
     if args.exclude_regex and not \
             (args.all or args.all_topics or args.topic_types or args.all_services or

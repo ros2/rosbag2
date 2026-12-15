@@ -120,9 +120,9 @@ class PlayVerb(VerbExtension):
             help='Publishes an update on /clock immediately before each replayed message'
         )
         parser.add_argument(
-            '-d', '--delay', type=positive_float, default=0.0,
-            help='Sleep duration before play (loops are not affected), in seconds.'
-                 'Negative durations invalid.')
+            '-d', '--delay', type=check_not_negative_float, default=0.0,
+            help='Sleep duration before play (loops are not affected), in seconds. '
+                 'Negative durations are invalid.')
         parser.add_argument(
             '--playback-duration', type=float, default=-1.0,
             help='Playback duration, in seconds. Negative durations mark an infinite playback. '
