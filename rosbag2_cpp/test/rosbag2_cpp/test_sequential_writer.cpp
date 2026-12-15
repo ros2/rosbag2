@@ -946,10 +946,13 @@ TEST_F(SequentialWriterTest, snapshot_writes_to_new_file_with_bag_split)
   // after switching to a new storage.
   EXPECT_EQ(v_intercepted_update_metadata_[1].message_count, num_expected_msgs);
   EXPECT_EQ(v_intercepted_update_metadata_[2].message_count, num_expected_msgs);
+  // The bag starts with the first message in the snapshot, not with the first message received,
+  // which was dropped from the cache.
   EXPECT_EQ(
     std::chrono::time_point_cast<std::chrono::nanoseconds>(
       v_intercepted_update_metadata_[1].starting_time).time_since_epoch().count(),
-    first_msg_timestamp);
+    expected_start_time);
+  EXPECT_EQ(v_intercepted_update_metadata_[1].duration.count(), expected_duration);
 
   ASSERT_FALSE(v_intercepted_update_metadata_[1].files.empty());
   const auto & first_file_info = v_intercepted_update_metadata_[1].files[0];
@@ -961,6 +964,58 @@ TEST_F(SequentialWriterTest, snapshot_writes_to_new_file_with_bag_split)
     first_file_info.starting_time).time_since_epoch().count(),
     expected_start_time);
   EXPECT_EQ(first_file_info.duration.count(), expected_duration);
+}
+
+TEST_F(SequentialWriterTest, snapshot_metadata_times_match_written_messages)
+{
+  storage_options_.max_bagfile_size = 0;
+  storage_options_.max_cache_size = 700;
+  storage_options_.snapshot_mode = true;
+  const rcutils_time_point_value_t first_msg_timestamp = 100;
+  const std::string msg_content = "Hello";
+  // The cache keeps the last 140 messages.
+  const size_t num_cached_msgs = storage_options_.max_cache_size / msg_content.length();
+  const size_t num_msgs_before_snapshot = 150;
+  const size_t num_msgs_after_snapshot = 20;
+
+  auto sequential_writer = std::make_unique<rosbag2_cpp::writers::SequentialWriter>(
+    std::move(storage_factory_), converter_factory_, std::move(metadata_io_));
+  writer_ = std::make_unique<rosbag2_cpp::Writer>(std::move(sequential_writer));
+  writer_->open(storage_options_, {"rmw_format", "rmw_format"});
+  writer_->create_topic({0u, "test_topic", "test_msgs/BasicTypes", "", {}, ""});
+
+  auto write_message = [this, &msg_content](rcutils_time_point_value_t timestamp) {
+      auto message = std::make_shared<rosbag2_storage::SerializedBagMessage>();
+      message->recv_timestamp = timestamp;
+      message->send_timestamp = timestamp;
+      message->topic_name = "test_topic";
+      message->serialized_data =
+        rosbag2_storage::make_serialized_message(msg_content.c_str(), msg_content.length());
+      writer_->write(message);
+    };
+
+  rcutils_time_point_value_t timestamp = first_msg_timestamp;
+  for (size_t i = 0; i < num_msgs_before_snapshot; i++) {
+    write_message(timestamp++);
+  }
+  writer_->take_snapshot();
+  // Messages received after the snapshot are only cached, never written.
+  for (size_t i = 0; i < num_msgs_after_snapshot; i++) {
+    write_message(timestamp++);
+  }
+  writer_.reset();
+
+  const rcutils_time_point_value_t expected_start =
+    first_msg_timestamp + static_cast<rcutils_time_point_value_t>(
+    num_msgs_before_snapshot - num_cached_msgs);
+  const rcutils_time_point_value_t expected_end =
+    first_msg_timestamp + static_cast<rcutils_time_point_value_t>(num_msgs_before_snapshot - 1);
+  EXPECT_EQ(fake_metadata_.message_count, num_cached_msgs);
+  EXPECT_EQ(
+    std::chrono::time_point_cast<std::chrono::nanoseconds>(
+      fake_metadata_.starting_time).time_since_epoch().count(),
+    expected_start);
+  EXPECT_EQ(fake_metadata_.duration.count(), expected_end - expected_start);
 }
 
 TEST_F(SequentialWriterTest, snapshot_can_be_called_twice)

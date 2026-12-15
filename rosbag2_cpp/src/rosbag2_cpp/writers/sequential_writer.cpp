@@ -491,27 +491,32 @@ void SequentialWriter::write(std::shared_ptr<const rosbag2_storage::SerializedBa
   const auto message_timestamp = std::chrono::time_point<std::chrono::high_resolution_clock>(
     std::chrono::nanoseconds(message->recv_timestamp));
 
-  if (is_first_message_) {
-    // Update bagfile starting time
-    metadata_.starting_time = message_timestamp;
-    is_first_message_ = false;
+  // In snapshot mode the message only goes to the cache, and it may never be written: the
+  // times of the bag and its files are updated in write_messages() instead, with the
+  // messages that are written.
+  if (!storage_options_.snapshot_mode) {
+    if (is_first_message_) {
+      // Update bagfile starting time
+      metadata_.starting_time = message_timestamp;
+      is_first_message_ = false;
+    }
+
+    if (should_split_bagfile(message_timestamp)) {
+      split_bagfile();
+      metadata_.files.back().starting_time = message_timestamp;
+    }
+
+    metadata_.starting_time = std::min(metadata_.starting_time, message_timestamp);
+
+    metadata_.files.back().starting_time =
+      std::min(metadata_.files.back().starting_time, message_timestamp);
+    const auto duration = message_timestamp - metadata_.starting_time;
+    metadata_.duration = std::max(metadata_.duration, duration);
+
+    const auto file_duration = message_timestamp - metadata_.files.back().starting_time;
+    metadata_.files.back().duration =
+      std::max(metadata_.files.back().duration, file_duration);
   }
-
-  if (!storage_options_.snapshot_mode && should_split_bagfile(message_timestamp)) {
-    split_bagfile();
-    metadata_.files.back().starting_time = message_timestamp;
-  }
-
-  metadata_.starting_time = std::min(metadata_.starting_time, message_timestamp);
-
-  metadata_.files.back().starting_time =
-    std::min(metadata_.files.back().starting_time, message_timestamp);
-  const auto duration = message_timestamp - metadata_.starting_time;
-  metadata_.duration = std::max(metadata_.duration, duration);
-
-  const auto file_duration = message_timestamp - metadata_.files.back().starting_time;
-  metadata_.files.back().duration =
-    std::max(metadata_.files.back().duration, file_duration);
 
   auto converted_msg = get_writeable_message(message);
   if (transient_local_cache_->has_topic(topic_name)) {
@@ -825,6 +830,17 @@ void SequentialWriter::write_messages(
       std::chrono::nanoseconds((*messages_to_write)[last_msg_index]->recv_timestamp));
     metadata_.files.back().starting_time = first_msg_timestamp;
     metadata_.files.back().duration = last_msg_timestamp - first_msg_timestamp;
+
+    // Update the times of the whole bag with the messages written in this snapshot
+    if (metadata_.message_count == 0) {
+      metadata_.starting_time = first_msg_timestamp;
+      metadata_.duration = last_msg_timestamp - first_msg_timestamp;
+    } else {
+      const auto bag_end = std::max(
+        metadata_.starting_time + metadata_.duration, last_msg_timestamp);
+      metadata_.starting_time = std::min(metadata_.starting_time, first_msg_timestamp);
+      metadata_.duration = bag_end - metadata_.starting_time;
+    }
   }
 
   metadata_.files.back().message_count += written_messages_count;
