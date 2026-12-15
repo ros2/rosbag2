@@ -2227,13 +2227,17 @@ void PlayerImpl::add_key_callback(
         "Invalid key binding " << key_str << " for " << op_name);
       throw std::invalid_argument("Invalid key binding.");
     }
-    keyboard_callbacks_.push_back(
-      keyboard_handler_->add_key_press_callback(
-        [cb](KeyboardHandler::KeyCode /*key_code*/,
-        KeyboardHandler::KeyModifiers /*key_modifiers*/) {cb();},
-        key));
-    // show instructions
-    RCLCPP_INFO_STREAM(owner_->get_logger(), "Press " << key_str << " for " << op_name);
+    const auto handle = keyboard_handler_->add_key_press_callback(
+      [cb](KeyboardHandler::KeyCode /*key_code*/,
+      KeyboardHandler::KeyModifiers /*key_modifiers*/) {cb();},
+      key);
+    // The handle is invalid when the keyboard can't be read, for example without a terminal:
+    // don't show the key then.
+    if (handle != KeyboardHandler::invalid_handle) {
+      keyboard_callbacks_.push_back(handle);
+      // show instructions
+      RCLCPP_INFO_STREAM(owner_->get_logger(), "Press " << key_str << " for " << op_name);
+    }
   }
 }
 

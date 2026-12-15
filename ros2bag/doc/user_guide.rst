@@ -185,6 +185,8 @@ Keyboard and services
 ^^^^^^^^^^^^^^^^^^^^^
 
 While recording, the space bar pauses and resumes the recording.
+The keyboard is only read when ``ros2 bag`` runs in a terminal; the recorder
+and the player then list their keys when they start.
 
 The recorder node provides services to control it from other nodes or from
 ``ros2 service call``, all of them in the namespace of the node
