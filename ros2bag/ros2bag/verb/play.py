@@ -108,8 +108,8 @@ class PlayVerb(VerbExtension):
         clock_args_group.add_argument(
             '--clock', type=positive_float, metavar='Hz', nargs='?', const=40, default=0,
             help='Publish to /clock at a specific frequency in Hz, to act as a ROS Time Source. '
-                 'Value must be positive. Defaults to not publishing.'
-                 'If specified, /clock topic in the bag file is excluded to publish.')
+                 'Value must be positive. Defaults to not publishing. '
+                 'If specified, the /clock topic in the bag is not published.')
         clock_args_group.add_argument(
             '--clock-topics', type=str, default=[], nargs='+',
             help='List of topics separated by spaces that will trigger a /clock update '
@@ -217,7 +217,7 @@ class PlayVerb(VerbExtension):
         progress_bar_group.add_argument(
             '--progress-bar-separation-lines', type=check_not_negative_int, default=2,
             metavar='NUM_SEPARATION_LINES',
-            help=' Then number of lines to separate the progress bar from the rest of the '
+            help='The number of lines to separate the progress bar from the rest of the '
                  'playback player output. Negative values are invalid. Default is %(default)d. '
                  'This option makes sense only if the progress bar is enabled. '
                  'Large values are useful if external log messages from other nodes are shorter '

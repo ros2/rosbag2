@@ -53,16 +53,16 @@ class BurstVerb(VerbExtension):
                  'delay of message playback.')
         parser.add_argument(
             '--topics', type=str, default=[], nargs='+',
-            help='topics to replay, separated by space. At least one topic needs to be '
-                 "specified. If this parameter isn\'t specified, all topics will be replayed.")
+            help='Space-delimited list of topics to replay. '
+                 'If this option is not given, all topics are replayed.')
         parser.add_argument(
             '--services', type=str, default=[], nargs='+',
-            help='services to replay, separated by space. At least one service needs to be '
-                 "specified. If this parameter isn\'t specified, all services will be replayed.")
+            help='Space-delimited list of services to replay. '
+                 'If this option is not given, all services are replayed.')
         parser.add_argument(
             '--actions', type=str, default=[], nargs='+',
-            help='actions to replay, separated by space. At least one action needs to be '
-                 "specified. If this parameter isn\'t specified, all actions will be replayed.")
+            help='Space-delimited list of actions to replay. '
+                 'If this option is not given, all actions are replayed.')
         parser.add_argument(
             '--qos-profile-overrides-path', type=check_file_readable,
             help='Path to a yaml file defining overrides of the QoS profile for specific topics.')
