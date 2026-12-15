@@ -222,6 +222,8 @@ void Reindexer::aggregate_metadata(
   using FileWithStartTime =
     std::pair<std::chrono::time_point<std::chrono::high_resolution_clock>, std::string>;
   std::vector<FileWithStartTime> fallback_valid_files;
+  std::vector<std::string> skipped_files;
+  std::string expected_storage_id = storage_options.storage_id;
 
   // In order to most accurately reconstruct the metadata, we need to
   // visit each of the contained relative files files in the bag,
@@ -242,18 +244,36 @@ void Reindexer::aggregate_metadata(
       try {
         bag_reader->open(temp_so, blank_converter_options);
       } catch (const std::exception & e) {
+        bag_reader->close();
+        static constexpr const char * kNoStoragePrefix =
+          "No storage could be initialized for the input URI:";
+        if (std::string(e.what()).rfind(kNoStoragePrefix, 0) != 0) {
+          throw;
+        }
         ROSBAG2_CPP_LOG_WARN_STREAM(
-          "Skipping non-storage file '" << f_.generic_string() << "': " << e.what());
+          "Skipping unrecognized or unreadable file '" << f_.generic_string() << "': " <<
+            e.what());
+        skipped_files.push_back(f_.filename().generic_string());
         continue;
       }
     }
 
-    metadata_.bag_size += fs::file_size(f_);
     auto temp_metadata = bag_reader->get_metadata();
     if (!matched_naming_convention) {
+      if (expected_storage_id.empty()) {
+        expected_storage_id = temp_metadata.storage_identifier;
+      } else if (temp_metadata.storage_identifier != expected_storage_id) {
+        ROSBAG2_CPP_LOG_WARN_STREAM(
+          "Skipping file '" << f_.generic_string() << "' with storage format '" <<
+            temp_metadata.storage_identifier << "' (expected '" << expected_storage_id << "').");
+        skipped_files.push_back(f_.filename().generic_string());
+        bag_reader->close();
+        continue;
+      }
       fallback_valid_files.emplace_back(
         temp_metadata.starting_time, f_.filename().generic_string());
     }
+    metadata_.bag_size += fs::file_size(f_);
     metadata_.storage_identifier = temp_metadata.storage_identifier;
 
     // try to find the last log for the most complete custom data section
@@ -300,6 +320,17 @@ void Reindexer::aggregate_metadata(
   }
 
   if (!matched_naming_convention) {
+    if (!skipped_files.empty()) {
+      std::stringstream ss;
+      for (size_t i = 0; i < skipped_files.size(); ++i) {
+        if (i > 0) {
+          ss << ", ";
+        }
+        ss << "'" << skipped_files[i] << "'";
+      }
+      ROSBAG2_CPP_LOG_WARN_STREAM(
+        "Skipped " << skipped_files.size() << " file(s) during reindexing: " << ss.str());
+    }
     if (fallback_valid_files.empty()) {
       throw std::runtime_error("No storage files found for reindexing. Abort");
     }

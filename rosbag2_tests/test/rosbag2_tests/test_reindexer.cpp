@@ -248,6 +248,70 @@ TEST_P(ReindexTestFixture, test_no_valid_storage_files_throws) {
   EXPECT_THROW(reindexer.reindex(storage_options), std::runtime_error);
 }
 
+TEST_F(TemporaryDirectoryFixture, test_mixed_storage_formats_not_merged) {
+  auto mcap_dir = fs::path(temporary_dir_path_) / "src_mcap";
+  auto sqlite_dir = fs::path(temporary_dir_path_) / "src_sqlite";
+  auto mixed_dir = fs::path(temporary_dir_path_) / "mixed_bag";
+  fs::create_directories(mixed_dir);
+
+  auto write_single_bag = [](const fs::path & dir, const std::string & storage_id, int count) {
+      rosbag2_cpp::Writer writer;
+      rosbag2_storage::StorageOptions opts;
+      opts.storage_id = storage_id;
+      opts.uri = dir.string();
+      writer.open(opts);
+      rosbag2_storage::TopicMetadata topic;
+      topic.name = "/test_topic";
+      topic.type = "std_msgs/msg/String";
+      writer.create_topic(topic);
+      std_msgs::msg::String msg;
+      msg.data = storage_id;
+      rclcpp::Time stamp(1000, 0);
+      for (int i = 0; i < count; ++i) {
+        writer.write(msg, topic.name, stamp);
+        stamp += rclcpp::Duration::from_nanoseconds(10 * 1000 * 1000);
+      }
+    };
+
+  write_single_bag(mcap_dir, "mcap", 5);
+  write_single_bag(sqlite_dir, "sqlite3", 7);
+
+  rosbag2_storage::MetadataIo metadata_io{};
+  auto mcap_meta = metadata_io.read_metadata(mcap_dir.string());
+  auto sqlite_meta = metadata_io.read_metadata(sqlite_dir.string());
+  ASSERT_EQ(mcap_meta.relative_file_paths.size(), 1u);
+  ASSERT_EQ(sqlite_meta.relative_file_paths.size(), 1u);
+
+  fs::copy_file(mcap_dir / mcap_meta.relative_file_paths[0], mixed_dir / "a_rec.mcap");
+  fs::copy_file(sqlite_dir / sqlite_meta.relative_file_paths[0], mixed_dir / "b_rec.db3");
+
+  // Auto-detect picks first valid file's storage format (mcap) and skips sqlite3
+  {
+    rosbag2_cpp::Reindexer reindexer{};
+    rosbag2_storage::StorageOptions opts{};
+    opts.uri = mixed_dir.string();
+    reindexer.reindex(opts);
+    auto meta = metadata_io.read_metadata(mixed_dir.string());
+    EXPECT_EQ(meta.storage_identifier, "mcap");
+    EXPECT_EQ(meta.relative_file_paths, std::vector<std::string>{"a_rec.mcap"});
+    EXPECT_EQ(meta.message_count, 5u);
+    fs::remove(mixed_dir / "metadata.yaml");
+  }
+
+  // Explicit storage_id = "sqlite3" keeps only sqlite3 and skips mcap
+  {
+    rosbag2_cpp::Reindexer reindexer{};
+    rosbag2_storage::StorageOptions opts{};
+    opts.uri = mixed_dir.string();
+    opts.storage_id = "sqlite3";
+    reindexer.reindex(opts);
+    auto meta = metadata_io.read_metadata(mixed_dir.string());
+    EXPECT_EQ(meta.storage_identifier, "sqlite3");
+    EXPECT_EQ(meta.relative_file_paths, std::vector<std::string>{"b_rec.db3"});
+    EXPECT_EQ(meta.message_count, 7u);
+  }
+}
+
 INSTANTIATE_TEST_SUITE_P(
   ParametrizedReindexerTests,
   ReindexTestFixture,
