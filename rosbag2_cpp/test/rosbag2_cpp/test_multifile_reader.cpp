@@ -14,6 +14,7 @@
 
 #include <gmock/gmock.h>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -225,6 +226,67 @@ TEST_F(MultifileReaderTest, get_all_topics_and_types_returns_from_io_metadata)
   reader_->open(default_storage_options_, {"", storage_serialization_format_});
   const auto all_topics_and_types = reader_->get_all_topics_and_types();
   EXPECT_FALSE(all_topics_and_types.empty());
+}
+
+TEST(MultifileReaderSeekTest, seek_to_gap_between_files_ends)
+{
+  // Two files with a gap between them: [10 s, 20 s] and [30 s, 40 s]. Seeking to 25 s used to
+  // go forward and back between the two files forever.
+  using std::chrono::seconds;
+  const std::string uri = fs::temp_directory_path().generic_string();
+  const std::string first_file = "first_file";
+  const std::string second_file = "second_file";
+
+  rosbag2_storage::BagMetadata bag_metadata;
+  bag_metadata.version = 4;
+  bag_metadata.relative_file_paths = {first_file, second_file};
+  auto topic = rosbag2_storage::TopicMetadata{0u, "topic", "test_msgs/BasicTypes", "cdr", {}, ""};
+  bag_metadata.topics_with_message_count.push_back({topic, 2});
+
+  auto file_metadata = [](seconds start) {
+      rosbag2_storage::BagMetadata metadata;
+      metadata.starting_time =
+        std::chrono::time_point<std::chrono::high_resolution_clock>(start);
+      metadata.duration = seconds(10);
+      return metadata;
+    };
+
+  auto storage = std::make_shared<NiceMock<MockStorage>>();
+  auto current_uri = std::make_shared<std::string>();
+  ON_CALL(*storage, get_all_topics_and_types())
+  .WillByDefault(Return(std::vector<rosbag2_storage::TopicMetadata>{topic}));
+  ON_CALL(*storage, set_read_order).WillByDefault(Return(true));
+  ON_CALL(*storage, get_metadata()).WillByDefault(
+    [current_uri, first_file, file_metadata]() {
+      const bool first = fs::path(*current_uri).filename() == first_file;
+      return file_metadata(first ? seconds(10) : seconds(30));
+    });
+
+  auto storage_factory = std::make_unique<NiceMock<MockStorageFactory>>();
+  ON_CALL(*storage_factory, open_read_only(_)).WillByDefault(
+    [storage, current_uri](const rosbag2_storage::StorageOptions & options) {
+      *current_uri = options.uri;
+      return storage;
+    });
+  auto metadata_io = std::make_unique<NiceMock<MockMetadataIo>>();
+  ON_CALL(*metadata_io, read_metadata(_)).WillByDefault(Return(bag_metadata));
+  ON_CALL(*metadata_io, metadata_file_exists(_)).WillByDefault(Return(true));
+
+  rosbag2_cpp::Reader reader(std::make_unique<rosbag2_cpp::readers::SequentialReader>(
+      std::move(storage_factory), std::make_shared<NiceMock<MockConverterFactory>>(),
+      std::move(metadata_io)));
+  reader.open({uri, ""}, {"", "cdr"});
+
+  const auto gap = std::chrono::duration_cast<std::chrono::nanoseconds>(seconds(25)).count();
+  // The reader stays in the second file, whose first message is the first one after 25 s.
+  // Each file that is loaded is also seeked to the requested time.
+  EXPECT_CALL(*storage, seek(gap)).Times(AtLeast(1));
+  reader.seek(gap);
+  EXPECT_EQ(fs::path(*current_uri).filename(), second_file);
+
+  // Seeking to the gap from the second file ends in the second file too.
+  reader.seek(gap);
+  EXPECT_EQ(fs::path(*current_uri).filename(), second_file);
 }
 
 TEST_F(MultifileReaderTest, seek_bag)

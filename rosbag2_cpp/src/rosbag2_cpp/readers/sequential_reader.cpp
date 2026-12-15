@@ -302,23 +302,28 @@ void SequentialReader::seek(const rcutils_time_point_value_t & timestamp)
             "Bag is not open. Call open() before seeking time.");
   }
 
-  auto metadata = storage_->get_metadata();
-  auto start_time = metadata.starting_time.time_since_epoch().count();
-  auto end_time = (metadata.starting_time + metadata.duration).time_since_epoch().count();
+  auto start_time = [this]() {
+      return storage_->get_metadata().starting_time.time_since_epoch().count();
+    };
+  auto end_time = [this]() {
+      const auto metadata = storage_->get_metadata();
+      return (metadata.starting_time + metadata.duration).time_since_epoch().count();
+    };
 
-  if (timestamp < start_time && has_prev_file()) {
-    // Check back a file if the timestamp is before the beginning of the current file
+  // Go back while the timestamp is before the beginning of the current file, then forward
+  // while it is after the end of the current file. Going in one direction and then in the
+  // other, instead of recursing, ends when the timestamp falls in the gap between two files:
+  // the reader stays in the later file, whose first message is the first one after the
+  // timestamp.
+  while (timestamp < start_time() && has_prev_file()) {
     load_prev_file();
-    return seek(timestamp);
-  } else if (timestamp > end_time && has_next_file()) {
-    // Check forward a file if the timestamp is after the end of the current file
-    load_next_file();
-    return seek(timestamp);
-  } else {
-    // The timestamp lies in the range of this file, or there are no files left to go to
-    storage_->seek(timestamp);
   }
-  return;
+  while (timestamp > end_time() && has_next_file()) {
+    load_next_file();
+  }
+  // The timestamp lies in the range of this file, in a gap before it, or there are no files
+  // left to go to
+  storage_->seek(timestamp);
 }
 
 bool SequentialReader::has_next_file() const
