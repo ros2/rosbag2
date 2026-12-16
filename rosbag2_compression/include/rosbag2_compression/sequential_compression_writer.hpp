@@ -145,8 +145,12 @@ protected:
    * \param compressor An initialized compression context.
    * \param file_relative_to_bag Relative path of the file to compress, as stored in metadata -
    *   meaning the path is relative to the bag base folder.
+   * \return The path, relative to the bag base folder, under which the file is now tracked in
+   *   the metadata (the compressed file name if compression succeeded), or an empty string if
+   *   the file is no longer tracked, e.g. because it was deleted by the circular logging
+   *   (max_bag_files).
    */
-  virtual void compress_file(
+  virtual std::string compress_file(
     BaseCompressorInterface & compressor,
     const std::string & file_relative_to_bag);
 

@@ -13,7 +13,9 @@
 // limitations under the License.
 
 #include <cerrno>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -37,7 +39,12 @@ FakeCompressor::FakeCompressor(int & detected_thread_priority)
 
 std::string FakeCompressor::compress_uri(const std::string & uri)
 {
-  return uri + "." + get_compression_identifier();
+  const std::string compressed_uri = uri + "." + get_compression_identifier();
+  // Create the "compressed" file like a real compressor would do, if the input file exists.
+  std::error_code ec;
+  std::filesystem::copy_file(
+    uri, compressed_uri, std::filesystem::copy_options::overwrite_existing, ec);
+  return compressed_uri;
 }
 
 void FakeCompressor::compress_serialized_bag_message(
