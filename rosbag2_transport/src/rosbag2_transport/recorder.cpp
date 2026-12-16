@@ -498,8 +498,10 @@ private:
   std::unordered_set<std::string> topic_unknown_types_;
   rclcpp::Service<rosbag2_interfaces::srv::GetSubscribedTopics>::SharedPtr
     srv_get_subscribed_topics_;
+  rclcpp::Service<rosbag2_interfaces::srv::GetUri>::SharedPtr srv_get_uri_;
   rclcpp::Service<rosbag2_interfaces::srv::IsDiscoveryRunning>::SharedPtr srv_is_discovery_running_;
   rclcpp::Service<rosbag2_interfaces::srv::IsPaused>::SharedPtr srv_is_paused_;
+  rclcpp::Service<rosbag2_interfaces::srv::IsRecording>::SharedPtr srv_is_recording_;
   rclcpp::Service<rosbag2_interfaces::srv::Pause>::SharedPtr srv_pause_;
   rclcpp::Service<rosbag2_interfaces::srv::Record>::SharedPtr srv_record_;
   rclcpp::Service<rosbag2_interfaces::srv::Resume>::SharedPtr srv_resume_;
@@ -1074,6 +1076,27 @@ void RecorderImpl::create_control_services()
       const std::shared_ptr<rosbag2_interfaces::srv::IsPaused::Response> response)
     {
       response->paused = is_paused();
+    });
+
+  srv_is_recording_ = node->create_service<rosbag2_interfaces::srv::IsRecording>(
+    "~/is_recording",
+    [this](
+      const std::shared_ptr<rmw_request_id_t>/* request_header */,
+      const std::shared_ptr<rosbag2_interfaces::srv::IsRecording::Request>/* request */,
+      const std::shared_ptr<rosbag2_interfaces::srv::IsRecording::Response> response)
+    {
+      response->recording = in_recording_.load();
+    });
+
+  srv_get_uri_ = node->create_service<rosbag2_interfaces::srv::GetUri>(
+    "~/get_uri",
+    [this](
+      const std::shared_ptr<rmw_request_id_t>/* request_header */,
+      const std::shared_ptr<rosbag2_interfaces::srv::GetUri::Request>/* request */,
+      const std::shared_ptr<rosbag2_interfaces::srv::GetUri::Response> response)
+    {
+      std::lock_guard<std::mutex> state_lock(start_stop_transition_mutex_);
+      response->uri = in_recording_.load() ? storage_options_.uri : "";
     });
 
   srv_get_subscribed_topics_ =
