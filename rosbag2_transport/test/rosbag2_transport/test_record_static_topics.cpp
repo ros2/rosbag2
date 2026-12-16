@@ -17,11 +17,14 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "record_integration_fixture.hpp"
 #include "mock_recorder.hpp"
+#include "rcpputils/scope_exit.hpp"
 #include "rosbag2_test_common/publication_manager.hpp"
+#include "rosbag2_test_common/wait_for.hpp"
 #include "rosbag2_transport/record_options.hpp"
 #include "test_msgs/message_fixtures.hpp"
 
@@ -76,4 +79,32 @@ TEST_F(RecordIntegrationTestFixture, exclude_applies_above_static_topics_list)
   EXPECT_TRUE(recorder->topic_available_for_recording("/topic_name1"));
   EXPECT_FALSE(recorder->topic_available_for_recording("/topic_name2"));
   EXPECT_TRUE(recorder->topic_available_for_recording("/topic_name3"));
+}
+
+TEST_F(RecordIntegrationTestFixture, discovery_stops_when_explicit_topics_found_among_static_topics)
+{
+  const std::string explicit_topic = "/explicit_topic";
+  rosbag2_transport::RecordOptions record_options;
+  record_options.topics = {explicit_topic};
+  record_options.topic_polling_interval = 10ms;
+
+  // _SRC_RESOURCES_DIR_PATH defined in CMakeLists.txt
+  record_options.static_topics_uri =
+    fs::absolute(fs::path(_SRC_RESOURCES_DIR_PATH) / "static_topics_list.yaml").generic_string();
+  auto recorder = std::make_shared<MockRecorder>(
+    std::move(writer_), storage_options_, record_options);
+
+  recorder->record();
+  auto cleanup_process_handle = rcpputils::make_scope_exit([&]() {recorder->stop();});
+
+  // Static topics are subscribed right away, but the explicit topic is still missing
+  EXPECT_TRUE(recorder->is_discovery_running());
+
+  rosbag2_test_common::PublicationManager pub_manager;
+  pub_manager.setup_publisher(explicit_topic, get_messages_strings()[0], 1);
+  ASSERT_TRUE(pub_manager.wait_for_matched(explicit_topic.c_str()));
+
+  EXPECT_TRUE(
+    rosbag2_test_common::wait_until_condition(
+      [&recorder]() {return !recorder->is_discovery_running();}, std::chrono::seconds(5)));
 }

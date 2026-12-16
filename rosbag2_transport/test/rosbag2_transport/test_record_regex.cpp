@@ -137,6 +137,7 @@ TEST_F(RecordIntegrationTestFixture, topics_and_regex_keep_discovery_running)
 
   pub_manager.setup_publisher(explicit_topic, test_string_messages[1], 1);
   ASSERT_TRUE(pub_manager.wait_for_matched(explicit_topic.c_str()));
+  EXPECT_TRUE(recorder->is_discovery_running());
 }
 
 TEST_F(RecordIntegrationTestFixture, regex_and_exclude_regex_topic_recording)
