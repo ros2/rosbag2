@@ -1,0 +1,20 @@
+type: 'rosdoc2 config'
+version: 1
+
+---
+
+settings:
+    # Generate the package index with the standard documents and the pages in
+    # the doc/ directory.
+    generate_package_index: true
+    # The Python API is a pybind11 extension: its classes live in compiled
+    # modules that are not in the source tree, so autodoc cannot import them
+    # and the generated API page is empty. The API is described in
+    # doc/user_guide.rst instead.
+    always_run_sphinx_apidoc: false
+
+builders:
+    - sphinx: {
+        name: 'rosbag2_py',
+        output_dir: ''
+    }
