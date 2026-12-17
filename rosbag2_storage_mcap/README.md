@@ -41,7 +41,7 @@ See the [documentation](https://docs.ros.org/en/rolling/p/rosbag2_storage_mcap/)
 
 To configure details of the MCAP writer for `ros2 bag record`, use the `--storage-config-file` options to provide a YAML file describing `mcap::McapWriterOptions`. Field descriptions below copied from [McapWriterOptions declaration](https://github.com/foxglove/mcap/blob/main/cpp/mcap/include/mcap/writer.hpp#L18).
 
-The plugin writes chunks of 768 KiB without compression and without chunk CRCs unless you change it (`compression: "None"`, `noChunkCRC: true`).
+The plugin writes chunks of 1 MiB without compression and without chunk CRCs unless you change it (`compression: "None"`, `noChunkCRC: true`).
 Settings from `--storage-preset-profile` are applied first, and the configuration file is applied on top of them.
 Unknown keys are ignored without a warning, and the values are case sensitive.
 

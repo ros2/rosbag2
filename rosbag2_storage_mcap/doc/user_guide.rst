@@ -47,7 +47,7 @@ Writer options
 
 The plugin writes files with these settings unless you change them:
 
-* chunks of 768 KiB, not compressed;
+* chunks of 1 MiB, not compressed;
 * no CRC for the chunks, CRC for the summary;
 * message indexes and summary.
 
