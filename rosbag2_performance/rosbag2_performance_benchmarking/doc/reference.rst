@@ -96,7 +96,7 @@ All keys are under ``rosbag2_performance_benchmarking_node.ros__parameters.publi
    ``/rosbag2_performance_benchmarking_node/`` in the end-to-end benchmark.
 
 ``<group>.msg_count_each``
-   Messages per topic.
+   Messages per topic. With ``0`` the group publishes nothing.
 
 ``<group>.rate_hz``
    Messages per second on each topic. ``0`` is rejected. ``writer_benchmark`` waits a whole number
@@ -105,7 +105,11 @@ All keys are under ``rosbag2_performance_benchmarking_node.ros__parameters.publi
 
 ``<group>.msg_size_bytes``
    Message size. Required for ``ByteArray`` messages; only ``ByteArray``, ``Image`` and
-   ``PointCloud2`` can be resized.
+   ``PointCloud2`` can be resized. With any other type the program stops:
+
+   .. code-block:: text
+
+      [FATAL] [benchmark_publishers]: msg_size_bytes can't be used with sensor_msgs::msg::Imu: only ByteArray, Image and PointCloud2 messages can be resized
 
 ``<group>.msg_type`` (default ``rosbag2_performance_benchmarking_msgs::msg::ByteArray``)
    End-to-end only. One of ``ByteArray`` or the ``sensor_msgs`` types ``BatteryState``,
@@ -117,7 +121,11 @@ All keys are under ``rosbag2_performance_benchmarking_node.ros__parameters.publi
 
 ``<group>.qos.qos_depth`` (default ``10``), ``<group>.qos.qos_reliability`` (default ``reliable``), ``<group>.qos.qos_durability`` (default ``volatile``)
    End-to-end only. Reliability is ``reliable`` or ``best_effort``; durability is ``volatile`` or
-   ``transient_local``. Other values are ignored and the default is kept.
+   ``transient_local``. Any other value stops the program:
+
+   .. code-block:: text
+
+      [FATAL] [benchmark_publishers]: Invalid publishers.g.qos.qos_reliability 'best-effort': use 'reliable' or 'best_effort'
 
 The executables
 ---------------

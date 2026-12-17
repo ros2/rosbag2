@@ -51,7 +51,11 @@ public:
 
     for (auto & producer : producers_) {
       const auto finished_future = producer->promise_finished.get_future();
-      finished_future.wait();
+      // Stop waiting on shutdown (Ctrl+C or SIGTERM).
+      while (rclcpp::ok() &&
+        finished_future.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
+      {
+      }
     }
 
     // Let running parent benchmark_launch.py know that producers finished
@@ -134,6 +138,9 @@ private:
         [this, initial_time, producer] {
           producer_job(initial_time, producer);
         });
+    } else {
+      // Nothing to publish, so this producer is already finished.
+      producer->promise_finished.set_value();
     }
 
     return producer;
@@ -170,8 +177,15 @@ private:
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  auto publishers_node = std::make_shared<BenchmarkPublishers>(
-    "rosbag2_performance_benchmarking_node");
+  std::shared_ptr<BenchmarkPublishers> publishers_node;
+  try {
+    publishers_node = std::make_shared<BenchmarkPublishers>(
+      "rosbag2_performance_benchmarking_node");
+  } catch (const std::exception & e) {
+    RCLCPP_FATAL(rclcpp::get_logger("benchmark_publishers"), "%s", e.what());
+    rclcpp::shutdown();
+    return 1;
+  }
 
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(publishers_node);
