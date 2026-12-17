@@ -95,7 +95,7 @@ The bag is closed when ``writer_`` is destroyed, that is, when the node is destr
 `Source <https://github.com/ros2/rosbag2/blob/rolling/rosbag2_examples/rosbag2_examples_cpp/src/compressed_bag_recorder.cpp>`__
 
 The same recorder as above, but the bag file is compressed with zstd when it is closed.
-It also writes ``my_bag``, so run it in another directory than ``simple_bag_recorder``.
+It writes ``my_compressed_bag``, so it can run in the same directory as ``simple_bag_recorder``.
 
 Start it in one terminal and the talker in another one, as before:
 
@@ -111,17 +111,17 @@ When the recorder is stopped with :kbd:`Ctrl+C`, it compresses the file:
 
 .. code-block:: text
 
-   [INFO] [<time>] [rosbag2_compression]: Compressing file: my_bag/0_my_bag_2026_12_17-15_35_28.mcap
+   [INFO] [<time>] [rosbag2_compression]: Compressing file: my_compressed_bag/0_my_compressed_bag_2026_12_17-17_46_15.mcap
 
 The data file now ends in ``.zstd``:
 
 .. code-block:: console
 
-   $ ls my_bag
-   0_my_bag_2026_12_17-15_35_28.mcap.zstd
+   $ ls my_compressed_bag
+   0_my_compressed_bag_2026_12_17-17_46_15.mcap.zstd
    metadata.yaml
 
-``ros2 bag play my_bag`` decompresses it when it opens the bag; a listener receives the messages as with
+``ros2 bag play my_compressed_bag`` decompresses it when it opens the bag; a listener receives the messages as with
 an uncompressed bag:
 
 .. code-block:: text
@@ -146,7 +146,7 @@ Only the construction of the writer changes:
      compression_options);
 
    writer_ = std::make_unique<rosbag2_cpp::Writer>(std::move(compressed_writer));
-   writer_->open("my_bag");
+   writer_->open("my_compressed_bag");
 
 A ``rosbag2_cpp::Writer`` delegates to a writer implementation.
 Here it is given a ``rosbag2_compression::SequentialCompressionWriter`` with the zstd format in
@@ -175,13 +175,13 @@ Stop it with :kbd:`Ctrl+C` after a few seconds:
 .. code-block:: console
 
    $ ros2 bag info timed_synthetic_bag
-   Files:             0_timed_synthetic_bag_2026_12_17-15_35_02.mcap
+   Files:             0_timed_synthetic_bag_2026_12_17-17_46_02.mcap
    Bag size:          3.7 KiB
    Storage id:        mcap
    ROS Distro:        rolling
-   Duration:          2.999958583s
-   Start:             Dec 17 2026 15:35:03.527452534 (1797518103.527452534)
-   End:               Dec 17 2026 15:35:06.527411117 (1797518106.527411117)
+   Duration:          3.000124262s
+   Start:             Dec 17 2026 17:46:03.097601002 (1797525963.097601002)
+   End:               Dec 17 2026 17:46:06.097725264 (1797525966.097725264)
    Messages:          4
    Topic information: Topic: synthetic | Type: example_interfaces/msg/Int32 | Count: 4 | Serialization Format: cdr
    Services:          0
@@ -240,13 +240,13 @@ The time stamps are made up, one second apart, so the bag lasts 99 seconds:
 
    $ ros2 run rosbag2_examples_cpp data_generator_executable
    $ ros2 bag info big_synthetic_bag
-   Files:             0_big_synthetic_bag_2026_12_17-15_35_08.mcap
+   Files:             0_big_synthetic_bag_2026_12_17-17_46_08.mcap
    Bag size:          8.9 KiB
    Storage id:        mcap
    ROS Distro:        rolling
    Duration:          99.000000000s
-   Start:             Dec 17 2026 15:35:08.758318046 (1797518108.758318046)
-   End:               Dec 17 2026 15:36:47.758318046 (1797518207.758318046)
+   Start:             Dec 17 2026 17:46:08.042382470 (1797525968.042382470)
+   End:               Dec 17 2026 17:47:47.042382470 (1797526067.042382470)
    Messages:          100
    Topic information: Topic: synthetic | Type: example_interfaces/msg/Int32 | Count: 100 | Serialization Format: cdr
    Services:          0
@@ -399,16 +399,15 @@ To publish the messages at the times they were recorded, use ``ros2 bag play`` o
 
 A program that copies the bag ``input_bag`` to ``output_bag``, compressing each message with
 zstd.
-Without ``input_bag`` it stops with an exception:
+Without ``input_bag`` it stops with an error and exit code 1:
 
 .. code-block:: console
 
    $ ros2 run rosbag2_examples_cpp compressed_bag_rewriter
    [ERROR] [<time>] [rosbag2_storage]: No storage id specified, and no plugin found that could open URI: 'input_bag'
    [INFO] [<time>] [rosbag2_storage]: Available storage plugins: 'sqlite3', 'mcap', 
-   terminate called after throwing an instance of 'std::runtime_error'
-     what():  No storage could be initialized for the input URI: input_bag
-   [ros2run]: Aborted
+   No storage could be initialized for the input URI: input_bag
+   [ros2run]: Process exited with failure 1
 
 Make an input bag, for example with ``data_generator_executable``, and run it again:
 
@@ -419,11 +418,11 @@ Make an input bag, for example with ``data_generator_executable``, and run it ag
    $ ros2 run rosbag2_examples_cpp compressed_bag_rewriter
    $ ls input_bag output_bag
    input_bag:
-   0_big_synthetic_bag_2026_12_17-15_35_45.mcap
+   0_big_synthetic_bag_2026_12_17-17_46_32.mcap
    metadata.yaml
 
    output_bag:
-   0_output_bag_2026_12_17-15_35_46.mcap
+   0_output_bag_2026_12_17-17_46_33.mcap
    metadata.yaml
 
 The output has the same 100 messages; its ``metadata.yaml`` records the compression:
@@ -465,8 +464,16 @@ for each output bag, its storage options and record options:
      rosbag2_transport::RecordOptions>> output_bags;
    output_bags.push_back({output_storage, record_options});
 
-   rosbag2_transport::bag_rewrite(input_bags, output_bags);
+   try {
+     rosbag2_transport::bag_rewrite(input_bags, output_bags);
+   } catch (const std::exception & e) {
+     std::cerr << e.what() << std::endl;
+     return 1;
+   }
 
+If the rewrite fails, for example because ``input_bag`` doesn't exist, the program prints the
+error and exits with 1.
+The other examples do the same in ``main()``.
 The record options choose which topics go to the output (here ``all_topics``) and how it is
 compressed.
 The same function is behind ``ros2 bag convert``, which takes these options from a YAML file;

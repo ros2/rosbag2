@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <chrono>
+#include <exception>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -82,7 +83,13 @@ int main(int argc, char ** argv)
     return 1;
   }
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<SimpleBagReader>(argv[1]));
+  try {
+    rclcpp::spin(std::make_shared<SimpleBagReader>(argv[1]));
+  } catch (const std::exception & e) {
+    std::cerr << e.what() << std::endl;
+    rclcpp::shutdown();
+    return 1;
+  }
   rclcpp::shutdown();
   return 0;
 }

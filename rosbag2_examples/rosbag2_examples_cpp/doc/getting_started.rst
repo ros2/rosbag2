@@ -18,7 +18,7 @@ The examples
 ------------
 
 .. image:: images/examples.png
-   :alt: The talker feeds simple_bag_recorder and compressed_bag_recorder, which write my_bag.
+   :alt: The talker feeds simple_bag_recorder and compressed_bag_recorder, which write my_bag and my_compressed_bag.
          data_generator_node and data_generator_executable write synthetic bags without any
          topic. simple_bag_reader reads my_bag and publishes chatter.
          compressed_bag_rewriter turns input_bag into a compressed output_bag.
@@ -28,7 +28,8 @@ The examples
    See :ref:`simple-bag-recorder`.
 
 ``compressed_bag_recorder``
-   Same as ``simple_bag_recorder``, but the bag file is compressed with zstd when it is closed.
+   Same as ``simple_bag_recorder``, but writes ``my_compressed_bag``, and the bag file is
+   compressed with zstd when it is closed.
    See :ref:`compressed-bag-recorder`.
 
 ``data_generator_node``
@@ -157,14 +158,13 @@ Running an example twice
 ------------------------
 
 The examples never overwrite a bag.
-Running one again in the same directory stops it with an exception:
+Running one again in the same directory stops it with an error and exit code 1:
 
 .. code-block:: console
 
    $ ros2 run rosbag2_examples_cpp data_generator_executable
-   terminate called after throwing an instance of 'std::runtime_error'
-     what():  Bag directory already exists (big_synthetic_bag), can't overwrite existing bag
-   [ros2run]: Aborted
+   Bag directory already exists (big_synthetic_bag), can't overwrite existing bag
+   [ros2run]: Process exited with failure 1
 
 Remove the old bag first (``rm -r big_synthetic_bag``), or run the example in another directory.
 
