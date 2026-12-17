@@ -33,7 +33,7 @@ class SimpleBagRecorder(Node):
 
         topic_info = rosbag2_py.TopicMetadata(
             id=0,
-            name='chatter',
+            name='/chatter',
             type='std_msgs/msg/String',
             serialization_format='cdr')
         self.writer.create_topic(topic_info)
@@ -47,7 +47,7 @@ class SimpleBagRecorder(Node):
 
     def topic_callback(self, msg):
         self.writer.write(
-            'chatter',
+            '/chatter',
             serialize_message(msg),
             self.get_clock().now().nanoseconds)
 

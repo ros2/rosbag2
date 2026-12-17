@@ -3,7 +3,7 @@
 Small Python programs that write and read ROS 2 bags with the [rosbag2_py](https://docs.ros.org/en/rolling/p/rosbag2_py/) API:
 
 - `simple_bag_recorder`: records `/chatter` into `my_bag`.
-- `simple_bag_reader`: publishes the `chatter` messages of a bag.
+- `simple_bag_reader`: publishes the `/chatter` messages of a bag.
 - `data_generator_node`: a node that writes a counter to `timed_synthetic_bag` once a second.
 - `data_generator_executable`: a script that writes 100 messages to `big_synthetic_bag`.
 - `compressed_bag_recorder`: records `/chatter` with zstd compression.
