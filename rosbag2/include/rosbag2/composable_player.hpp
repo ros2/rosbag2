@@ -23,6 +23,9 @@
 
 namespace rosbag2
 {
+/// \brief Composable node that plays back ROS data from a bag.
+/// Registered as the `rosbag2::Player` component, and run by the `player` executable of
+/// this package. All the settings come from node parameters, see rosbag2_transport::Player.
 class Player : public rosbag2_transport::Player {
 public:
   /// \brief Constructor and entry point for the composable player.
@@ -32,7 +35,7 @@ public:
   ROSBAG2_PUBLIC
   explicit Player(const rclcpp::NodeOptions & node_options);
 
-  /// \brief Default constructor and entry point for the composable player.
+  /// \brief Constructor with a node name, and entry point for the composable player.
   /// Will construct Player class and initialize play_options, storage_options from node
   /// parameters. At the end will call Player::play() to automatically start playback in a
   /// separate thread.
