@@ -384,10 +384,10 @@ A ``WRITE_SPLIT`` callback tells you when a file is closed and the next one is o
 .. code-block:: console
 
    $ ros2 run bag_tutorial_cpp split_writer split_bag
-   split: closed split_bag/0_split_bag_2026_12_17-12_15_32.mcap, opened split_bag/1_split_bag_2026_12_17-12_15_32.mcap
-   split: closed split_bag/1_split_bag_2026_12_17-12_15_32.mcap, opened split_bag/2_split_bag_2026_12_17-12_15_32.mcap
+   split: closed split_bag/0_split_bag_2026_12_17-13_22_02.mcap, opened split_bag/1_split_bag_2026_12_17-13_22_03.mcap
+   split: closed split_bag/1_split_bag_2026_12_17-13_22_03.mcap, opened split_bag/2_split_bag_2026_12_17-13_22_03.mcap
    requesting a split
-   split: closed split_bag/2_split_bag_2026_12_17-12_15_32.mcap, opened split_bag/3_split_bag_2026_12_17-12_15_32.mcap
+   split: closed split_bag/2_split_bag_2026_12_17-13_22_03.mcap, opened split_bag/3_split_bag_2026_12_17-13_22_03.mcap
 
 .. image:: images/bag_directory.png
    :alt: The writer starts a new file each time the messages span more than 2 s, and once more
@@ -402,10 +402,10 @@ A ``WRITE_SPLIT`` callback tells you when a file is closed and the next one is o
    duration: 9 s
    messages: 10
    files:
-     0_split_bag_2026_12_17-12_15_32.mcap (3 messages)
-     1_split_bag_2026_12_17-12_15_32.mcap (3 messages)
-     2_split_bag_2026_12_17-12_15_32.mcap (2 messages)
-     3_split_bag_2026_12_17-12_15_32.mcap (2 messages)
+     0_split_bag_2026_12_17-13_22_02.mcap (3 messages)
+     1_split_bag_2026_12_17-13_22_03.mcap (3 messages)
+     2_split_bag_2026_12_17-13_22_03.mcap (2 messages)
+     3_split_bag_2026_12_17-13_22_03.mcap (2 messages)
    topics:
      /counter [std_msgs/msg/Int32] 10 messages
    message definitions:
@@ -540,11 +540,11 @@ has the data files but no ``metadata.yaml``, and it can't be opened.
      return 0;
    }
 
-Copy a bag and remove its ``metadata.yaml``:
+Copy the split bag from the previous section and remove its ``metadata.yaml``:
 
 .. code-block:: console
 
-   $ cp -r counter_mcap lost_bag
+   $ cp -r split_bag lost_bag
    $ rm lost_bag/metadata.yaml
    $ ros2 bag info lost_bag
    Could not find metadata in bag directory lost_bag
@@ -554,24 +554,28 @@ Rebuild it:
 .. code-block:: console
 
    $ ros2 run bag_tutorial_cpp reindex lost_bag mcap
-   [INFO] [1797506139.935206603] [rosbag2_cpp]: Beginning reindexing bag in directory: "lost_bag"
-   [INFO] [1797506139.936589650] [rosbag2_cpp]: Reindexing complete.
+   [INFO] [1797510123.595060579] [rosbag2_cpp]: Beginning reindexing bag in directory: "lost_bag"
+   [INFO] [1797510123.599456336] [rosbag2_cpp]: Reindexing complete.
    reindexed lost_bag
-   $ ros2 bag info lost_bag
 
-   Files:             0_counter_mcap_2026_12_17-12_15_30.mcap
-   Bag size:          4.7 KiB
-   Storage id:        mcap
-   ROS Distro:        rolling
-   Duration:          4.000000000s
-   Start:             Nov 14 2023 23:13:20.000000000 (1700000000.000000000)
-   End:               Nov 14 2023 23:13:24.000000000 (1700000004.000000000)
-   Messages:          5
-   Topic information: Topic: /counter | Type: std_msgs/msg/Int32 | Count: 5 | Serialization Format: cdr
-   Services:          0
-   Service information: 
-   Actions:           0
-   Action information: 
+The rebuilt ``metadata.yaml`` lists the files in order of their file number, whatever their order
+in the directory, with the start time, duration and message count of each one:
+
+.. code-block:: console
+
+   $ ros2 run bag_tutorial_cpp bag_info lost_bag
+   storage: mcap
+   duration: 9 s
+   messages: 10
+   files:
+     0_split_bag_2026_12_17-13_22_02.mcap (3 messages)
+     1_split_bag_2026_12_17-13_22_03.mcap (3 messages)
+     2_split_bag_2026_12_17-13_22_03.mcap (2 messages)
+     3_split_bag_2026_12_17-13_22_03.mcap (2 messages)
+   topics:
+     /counter [std_msgs/msg/Int32] 10 messages
+   message definitions:
+     std_msgs/msg/Int32 (ros2msg, 262 bytes)
 
 Serialization formats and compression
 -------------------------------------
