@@ -180,8 +180,8 @@ Then build the package and run the recorder from it:
    [INFO] [1797518310.769217057] [rosbag2_storage]: Opened database 'my_bag/0_my_bag_2026_12_17-15_38_30.db3' for READ_WRITE.
 
 ``rosbag2_py`` doesn't depend on the storage and compression plugins, so a package that writes
-bags should also have ``<exec_depend>`` entries in its ``package.xml`` for the plugins it uses:
-``rosbag2_storage_default_plugins`` (``sqlite3`` and ``mcap``) and, for
+bags should also have ``<exec_depend>`` entries in its ``package.xml`` for the plugins it uses, as
+``rosbag2_examples_py`` does: ``rosbag2_storage_default_plugins`` (``sqlite3`` and ``mcap``) and, for
 ``compressed_bag_recorder``, ``rosbag2_compression_zstd``.
 The data generators also need ``example_interfaces``, and ``rosbag2csv`` needs
 ``rosidl_runtime_py``.
