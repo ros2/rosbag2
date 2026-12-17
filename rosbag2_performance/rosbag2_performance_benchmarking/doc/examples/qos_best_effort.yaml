@@ -1,0 +1,15 @@
+rosbag2_performance_benchmarking_node:
+  ros__parameters:
+    publishers:
+      publisher_groups: ["fast"]
+      wait_for_subscriptions: True
+      fast:
+        publishers_count: 20
+        topic_root: "fast"
+        msg_size_bytes: 10000
+        msg_count_each: 1000
+        rate_hz: 500
+        qos:
+          qos_depth: 1
+          qos_reliability: "best_effort"
+          qos_durability: "volatile"
