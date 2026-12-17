@@ -15,6 +15,7 @@
 #include "rosbag2_storage_sqlite3/sqlite_wrapper.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <regex>
@@ -64,6 +65,10 @@ SqliteWrapper::SqliteWrapper(
   std::unordered_map<std::string, std::string> && pragmas)
 : db_ptr(nullptr)
 {
+  // sqlite3_open_v2() creates the file before the settings are applied; remove it again if
+  // they fail, so a failed open doesn't leave an empty database behind.
+  std::error_code ec;
+  const bool file_existed = std::filesystem::exists(uri, ec);
   if (io_flag == rosbag2_storage::storage_interfaces::IOFlag::READ_ONLY) {
     int rc = sqlite3_open_v2(
       uri.c_str(), &db_ptr,
@@ -95,6 +100,10 @@ SqliteWrapper::SqliteWrapper(
       ROSBAG2_STORAGE_DEFAULT_PLUGINS_LOG_ERROR_STREAM(
         "Could not close open database. Error code: " << rc <<
           " Error message: " << sqlite3_errstr(rc));
+    }
+    db_ptr = nullptr;
+    if (!file_existed && io_flag != rosbag2_storage::storage_interfaces::IOFlag::READ_ONLY) {
+      std::filesystem::remove(uri, ec);
     }
     throw;
   }

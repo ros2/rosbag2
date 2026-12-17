@@ -205,7 +205,7 @@ accepted is 86016 bytes (84 KiB):
 
 .. code-block:: text
 
-   Invalid bag splitting size given. Please provide a value greater than 86016. Specified value of 50000
+   Invalid bag splitting size given. Please provide a value of at least 86016. Specified value of 50000
 
 The files end up a little bigger than the limit, because the size is checked
 after each batch of messages is written.

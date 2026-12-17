@@ -285,7 +285,10 @@ Splitting a recording
 
       $ ros2 bag record -s sqlite3 -o split_small --topics /image -b 50000
       ...
-      Invalid bag splitting size given. Please provide a value greater than 86016. Specified value of 50000
+      Invalid bag splitting size given. Please provide a value of at least 86016. Specified value of 50000
+
+   The recorder leaves no ``split_small`` directory behind, so the same
+   ``-o`` can be used again.
 
 3. Record with files of 500000 bytes, and stop with ``Ctrl+C`` after a few
    seconds:
