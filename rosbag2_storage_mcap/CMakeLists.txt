@@ -49,6 +49,10 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE "ROSBAG2_STORAGE_MCAP_BUILDIN
 pluginlib_export_plugin_description_file(rosbag2_storage plugin_description.xml)
 
 install(
+  DIRECTORY include/
+  DESTINATION include/${PROJECT_NAME})
+
+install(
   TARGETS ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
