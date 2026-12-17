@@ -16,9 +16,8 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
-
-#include "example_interfaces/msg/string.hpp"
 
 #include "rclcpp/executors.hpp"
 #include "rclcpp/generic_publisher.hpp"
@@ -40,18 +39,27 @@ public:
   explicit SimpleBagReader(const std::string & bag_filename)
   : Node("simple_bag_reader")
   {
-    publisher_ = this->create_generic_publisher(
-      "chatter", "example_interfaces/msg/String", 10);
+    rosbag2_storage::StorageOptions storage_options;
+    storage_options.uri = bag_filename;
+    reader_ = rosbag2_transport::ReaderWriterFactory::make_reader(storage_options);
+    reader_->open(storage_options);
+
+    // Publish /chatter with the type it was recorded with.
+    std::string type;
+    for (const auto & topic : reader_->get_all_topics_and_types()) {
+      if (topic.name == "/chatter") {
+        type = topic.type;
+      }
+    }
+    if (type.empty()) {
+      throw std::runtime_error("The bag has no /chatter topic");
+    }
+    publisher_ = this->create_generic_publisher("chatter", type, 10);
 
     timer_ = this->create_wall_timer(
       100ms,
       [this]() {return this->timer_callback();}
     );
-
-    rosbag2_storage::StorageOptions storage_options;
-    storage_options.uri = bag_filename;
-    reader_ = rosbag2_transport::ReaderWriterFactory::make_reader(storage_options);
-    reader_->open(storage_options);
   }
 
 private:
@@ -60,14 +68,16 @@ private:
     while (reader_->has_next()) {
       rosbag2_storage::SerializedBagMessageSharedPtr msg = reader_->read_next();
 
-      if (msg->topic_name != "chatter") {
+      if (msg->topic_name != "/chatter") {
         continue;
       }
       rclcpp::SerializedMessage serialized_msg(*msg->serialized_data);
       std::cout << "Publish serialized data to " << msg->topic_name << ".\n";
       publisher_->publish(serialized_msg);
-      break;
+      return;
     }
+    std::cout << "No more messages, stopping.\n";
+    rclcpp::shutdown();
   }
   rclcpp::TimerBase::SharedPtr timer_;
   std::shared_ptr<rclcpp::GenericPublisher> publisher_;
