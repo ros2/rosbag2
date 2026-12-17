@@ -29,8 +29,8 @@ write:
   pragmas: <list of SQLite pragma settings for write modes>
 ```
 
-The section for what the command does has to be in the file: `ros2 bag record` uses `write`, and `ros2 bag play` and `ros2 bag convert` use `read`.
-Use an empty list (`pragmas: []`) for a section you don't need.
+`ros2 bag record` uses `write`, and `ros2 bag play` and `ros2 bag convert` use `read`.
+A missing section means no pragmas for that mode.
 
 By default, SQLite settings are significantly optimized for performance (`journal_mode = MEMORY`, `synchronous = OFF`).
 This might have consequences of bag data being corrupted after an application or system-level crash.

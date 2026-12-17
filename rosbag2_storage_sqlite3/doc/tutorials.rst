@@ -209,8 +209,6 @@ Choosing the SQLite settings in a file
 
 1. Save these settings as ``safe_write.yaml``: WAL mode, and wait for the
    disk after each transaction.
-   It has a ``read`` section too, so it can also be given to
-   ``ros2 bag play``.
 
    .. literalinclude:: examples/safe_write.yaml
       :language: yaml

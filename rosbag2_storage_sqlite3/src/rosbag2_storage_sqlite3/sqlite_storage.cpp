@@ -78,8 +78,14 @@ inline std::unordered_map<std::string, std::string> parse_pragmas(
   try {
     auto key =
       io_flag == rosbag2_storage::storage_interfaces::IOFlag::READ_ONLY ? "read" : "write";
-    YAML::Node yaml_file = YAML::LoadFile(storage_config_uri);
-    pragma_entries = yaml_file[key]["pragmas"].as<std::vector<std::string>>();
+    const YAML::Node yaml_file = YAML::LoadFile(storage_config_uri);
+    // A file can have settings for only one of the modes: no section, or a section without
+    // pragmas, means no pragmas for this mode.
+    const YAML::Node section = yaml_file[key];
+    if (!section || !section["pragmas"] || section["pragmas"].IsNull()) {
+      return pragmas;
+    }
+    pragma_entries = section["pragmas"].as<std::vector<std::string>>();
   } catch (const YAML::Exception & ex) {
     throw std::runtime_error(
             std::string("Exception on parsing sqlite3 config file: ") +

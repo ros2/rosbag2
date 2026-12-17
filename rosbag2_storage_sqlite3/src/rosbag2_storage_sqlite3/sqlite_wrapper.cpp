@@ -15,12 +15,14 @@
 #include "rosbag2_storage_sqlite3/sqlite_wrapper.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <memory>
 #include <regex>
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "rcutils/types.h"
@@ -134,10 +136,25 @@ void SqliteWrapper::apply_pragma_settings(
     }
   }
 
+  // SQLite ignores pragmas it doesn't know, so check the names first. If this SQLite build
+  // can't list its pragmas, the check below that reads each pragma back still catches them.
+  std::unordered_set<std::string> known_pragmas;
+  for (const auto & row : prepare_statement("PRAGMA pragma_list;")->execute_query<std::string>()) {
+    known_pragmas.insert(std::get<0>(row));
+  }
+
   for (auto & kv : pragmas) {
     // Apply the setting. Note that statements that assign value do not reliably return value
     auto pragma_name = kv.first;
     auto pragma_statement = kv.second;
+    std::string lowercase_name = pragma_name;
+    std::transform(
+      lowercase_name.begin(), lowercase_name.end(), lowercase_name.begin(),
+      [](unsigned char c) {return static_cast<char>(std::tolower(c));});
+    if (!known_pragmas.empty() && known_pragmas.count(lowercase_name) == 0) {
+      throw SqliteException{"Unknown SQLite pragma '" + pragma_name + "' in '" +
+              pragma_statement + "'. See https://www.sqlite.org/pragma.html for the pragma names."};
+    }
     prepare_statement(pragma_statement)->execute_and_reset();
 
     // Check if the value is set, reading the pragma

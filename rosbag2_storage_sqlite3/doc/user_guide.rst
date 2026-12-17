@@ -123,9 +123,9 @@ list of pragmas:
 
 * ``ros2 bag record`` uses ``write``, and reading (``ros2 bag play``,
   ``ros2 bag convert``) uses ``read``.
-  The section for what the command does has to be in the file, even if its
-  list is empty; otherwise the command stops with
-  ``Exception on parsing sqlite3 config file: bad conversion``.
+  A section that is missing, or has no ``pragmas``, means no pragmas for that
+  mode, so a file with only a ``write`` section can be used for recording and
+  for playing.
 * Each entry is the text that follows ``PRAGMA``, for example
   ``"cache_size = 1000"``.
   Write the pragma name alone: the ``schema.`` prefix of the SQLite
@@ -135,7 +135,7 @@ list of pragmas:
 
   .. code-block:: text
 
-     Failed to setup storage. Error: Statement returned empty value while result was expected: 'PRAGMA journal_mod;'
+     Failed to setup storage. Error: Unknown SQLite pragma 'journal_mod' in 'PRAGMA journal_mod = WAL;'. See https://www.sqlite.org/pragma.html for the pragma names.
 
 Write speed
 ^^^^^^^^^^^
