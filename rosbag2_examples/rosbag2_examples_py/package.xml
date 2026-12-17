@@ -7,6 +7,10 @@
   <maintainer email="gbiggs@killbots.net">geoff</maintainer>
   <license>Apache-2.0</license>
 
+  <url type="website">https://docs.ros.org/en/rolling/p/rosbag2_examples_py/</url>
+  <url type="repository">https://github.com/ros2/rosbag2</url>
+  <url type="bugtracker">https://github.com/ros2/rosbag2/issues</url>
+
   <depend>example_interfaces</depend>
   <depend>rclpy</depend>
   <depend>rosbag2_compression</depend>
@@ -23,5 +27,6 @@
 
   <export>
     <build_type>ament_python</build_type>
+    <rosdoc2>rosdoc2.yaml</rosdoc2>
   </export>
 </package>

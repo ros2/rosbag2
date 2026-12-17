@@ -1,0 +1,18 @@
+type: 'rosdoc2 config'
+version: 1
+
+---
+
+settings:
+    # Generate the package index with the standard documents and the pages in
+    # the doc/ directory.
+    generate_package_index: true
+    # The example modules, with their classes and functions.
+    python_source: 'rosbag2_examples_py'
+    always_run_sphinx_apidoc: true
+
+builders:
+    - sphinx: {
+        name: 'rosbag2_examples_py',
+        output_dir: ''
+    }
