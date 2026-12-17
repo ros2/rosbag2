@@ -1,0 +1,5 @@
+# ros2 bag record uses the write section, ros2 bag play uses the read section.
+read:
+  pragmas: []
+write:
+  pragmas: ["journal_mode = WAL", "synchronous = FULL"]

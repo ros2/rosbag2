@@ -1,0 +1,4 @@
+output_bags:
+  - uri: talker_bag_mcap
+    storage_id: mcap
+    all_topics: true
