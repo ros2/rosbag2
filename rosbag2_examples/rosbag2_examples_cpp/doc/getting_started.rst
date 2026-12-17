@@ -42,8 +42,8 @@ The examples
    See :ref:`data-generator-executable`.
 
 ``simple_bag_reader``
-   Reads a bag written by ``simple_bag_recorder`` and publishes its messages on ``chatter``
-   again, one every 100 ms.
+   Reads the ``/chatter`` messages of a bag, such as the one written by ``simple_bag_recorder``
+   or by ``ros2 bag record``, publishes them on ``chatter`` again, one every 100 ms, and exits.
    See :ref:`simple-bag-reader`.
 
 ``compressed_bag_rewriter``
@@ -111,18 +111,18 @@ It is a directory with the data file and its ``metadata.yaml``:
 .. code-block:: console
 
    $ ls my_bag
-   0_my_bag_2026_12_17-15_33_42.mcap
+   0_my_bag_2026_12_17-17_43_17.mcap
    metadata.yaml
    $ ros2 bag info my_bag
-   Files:             0_my_bag_2026_12_17-15_33_42.mcap
+   Files:             0_my_bag_2026_12_17-17_43_17.mcap
    Bag size:          3.7 KiB
    Storage id:        mcap
    ROS Distro:        rolling
-   Duration:          2.995907541s
-   Start:             Dec 17 2026 15:33:45.822666764 (1797518025.822666764)
-   End:               Dec 17 2026 15:33:48.818574305 (1797518028.818574305)
+   Duration:          2.996232419s
+   Start:             Dec 17 2026 17:43:21.077914035 (1797525801.077914035)
+   End:               Dec 17 2026 17:43:24.074146454 (1797525804.074146454)
    Messages:          4
-   Topic information: Topic: chatter | Type: example_interfaces/msg/String | Count: 4 | Serialization Format: cdr
+   Topic information: Topic: /chatter | Type: example_interfaces/msg/String | Count: 4 | Serialization Format: cdr
    Services:          0
    Service information: 
    Actions:           0
@@ -145,7 +145,6 @@ The listener prints the recorded messages:
 
 .. code-block:: text
 
-   [INFO] [<time>] [listener]: I heard: [Hello World: 0]
    [INFO] [<time>] [listener]: I heard: [Hello World: 1]
    [INFO] [<time>] [listener]: I heard: [Hello World: 2]
    [INFO] [<time>] [listener]: I heard: [Hello World: 3]

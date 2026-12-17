@@ -45,7 +45,7 @@ private:
   void topic_callback(std::shared_ptr<const rclcpp::SerializedMessage> msg) const
   {
     rclcpp::Time time_stamp = this->now();
-    writer_->write(msg, "chatter", "example_interfaces/msg/String", time_stamp);
+    writer_->write(msg, "/chatter", "example_interfaces/msg/String", time_stamp);
   }
 
   rclcpp::Subscription<example_interfaces::msg::String>::SharedPtr subscription_;

@@ -37,22 +37,22 @@ The bag is complete once the recorder has exited:
 .. code-block:: console
 
    $ ros2 bag info my_bag
-   Files:             0_my_bag_2026_12_17-15_33_42.mcap
+   Files:             0_my_bag_2026_12_17-17_43_17.mcap
    Bag size:          3.7 KiB
    Storage id:        mcap
    ROS Distro:        rolling
-   Duration:          2.995907541s
-   Start:             Dec 17 2026 15:33:45.822666764 (1797518025.822666764)
-   End:               Dec 17 2026 15:33:48.818574305 (1797518028.818574305)
+   Duration:          2.996232419s
+   Start:             Dec 17 2026 17:43:21.077914035 (1797525801.077914035)
+   End:               Dec 17 2026 17:43:24.074146454 (1797525804.074146454)
    Messages:          4
-   Topic information: Topic: chatter | Type: example_interfaces/msg/String | Count: 4 | Serialization Format: cdr
+   Topic information: Topic: /chatter | Type: example_interfaces/msg/String | Count: 4 | Serialization Format: cdr
    Services:          0
    Service information: 
    Actions:           0
    Action information: 
 
-The topic is stored as ``chatter``, the name the program passes to ``write()``.
-``ros2 bag record`` would store ``/chatter``.
+The topic is stored as ``/chatter``, the fully qualified name the program passes to
+``write()``, the same name ``ros2 bag record`` stores.
 
 How it works
 ~~~~~~~~~~~~
@@ -78,7 +78,7 @@ The subscription is declared with the message type, but the callback takes a
    void topic_callback(std::shared_ptr<const rclcpp::SerializedMessage> msg) const
    {
      rclcpp::Time time_stamp = this->now();
-     writer_->write(msg, "chatter", "example_interfaces/msg/String", time_stamp);
+     writer_->write(msg, "/chatter", "example_interfaces/msg/String", time_stamp);
    }
 
 This overload of ``write()`` takes the serialized message, the topic name, the type name and the
@@ -111,14 +111,14 @@ When the recorder is stopped with :kbd:`Ctrl+C`, it compresses the file:
 
 .. code-block:: text
 
-   [INFO] [<time>] [rosbag2_compression]: Compressing file: my_bag/0_my_bag_2026_12_17-15_35_28.mcap
+   [INFO] [<time>] [rosbag2_compression]: Compressing file: my_bag/0_my_bag_2026_12_17-17_43_51.mcap
 
 The data file now ends in ``.zstd``:
 
 .. code-block:: console
 
    $ ls my_bag
-   0_my_bag_2026_12_17-15_35_28.mcap.zstd
+   0_my_bag_2026_12_17-17_43_51.mcap.zstd
    metadata.yaml
 
 ``ros2 bag play my_bag`` decompresses it when it opens the bag; a listener receives the messages as with
@@ -126,6 +126,7 @@ an uncompressed bag:
 
 .. code-block:: text
 
+   [INFO] [<time>] [listener]: I heard: [Hello World: 0]
    [INFO] [<time>] [listener]: I heard: [Hello World: 1]
    [INFO] [<time>] [listener]: I heard: [Hello World: 2]
    [INFO] [<time>] [listener]: I heard: [Hello World: 3]
@@ -303,8 +304,8 @@ converting a log file into a bag.
 
 `Source <https://github.com/ros2/rosbag2/blob/rolling/rosbag2_examples/rosbag2_examples_cpp/src/simple_bag_reader.cpp>`__
 
-A node that reads a bag and publishes the messages of the topic ``chatter`` on ``chatter``,
-one every 100 ms.
+A node that reads a bag and publishes the messages of the topic ``/chatter`` on ``chatter``,
+one every 100 ms, with the type they were recorded with.
 It takes the bag as its only argument:
 
 .. code-block:: console
@@ -313,7 +314,8 @@ It takes the bag as its only argument:
    Usage: <prefix>/lib/rosbag2_examples_cpp/simple_bag_reader <bag>
    [ros2run]: Process exited with failure 1
 
-Use it with the bag written by ``simple_bag_recorder``.
+Use it with the bag written by ``simple_bag_recorder``, or with one recorded with
+``ros2 bag record --topics /chatter``.
 Start ``ros2 topic echo`` in one terminal (give the type, because nobody publishes ``chatter``
 yet):
 
@@ -326,10 +328,11 @@ and the reader in another one, in the directory with ``my_bag``:
 .. code-block:: console
 
    $ ros2 run rosbag2_examples_cpp simple_bag_reader my_bag
-   Publish serialized data to chatter.
-   Publish serialized data to chatter.
-   Publish serialized data to chatter.
-   Publish serialized data to chatter.
+   Publish serialized data to /chatter.
+   Publish serialized data to /chatter.
+   Publish serialized data to /chatter.
+   Publish serialized data to /chatter.
+   No more messages, stopping.
 
 ``ros2 topic echo`` prints the messages as they are published:
 
@@ -343,19 +346,17 @@ and the reader in another one, in the directory with ``my_bag``:
    ---
 
 The first message can be missed while ``ros2 topic echo`` connects to the new publisher.
-After the last message the reader keeps running and publishes nothing; stop it with
-:kbd:`Ctrl+C`.
+After the last message the reader exits.
 
-The reader compares the topic name with ``chatter`` exactly, which is how
-``simple_bag_recorder`` stores it.
-A bag recorded with ``ros2 bag record`` stores ``/chatter``; to read one, change the name in the
-comparison.
+The reader compares the topic name with ``/chatter``, the fully qualified name that both
+``simple_bag_recorder`` and ``ros2 bag record`` store.
+If the bag has no ``/chatter`` topic, it stops with the error ``The bag has no /chatter topic``.
 
 How it works
 ~~~~~~~~~~~~
 
-The constructor creates a generic publisher, which takes serialized messages of a type given
-by name, and opens the bag:
+The constructor opens the bag, looks up the type recorded for ``/chatter``, and creates a
+generic publisher, which takes serialized messages of a type given by name:
 
 .. code-block:: cpp
 
@@ -364,11 +365,25 @@ by name, and opens the bag:
    reader_ = rosbag2_transport::ReaderWriterFactory::make_reader(storage_options);
    reader_->open(storage_options);
 
+   // Publish /chatter with the type it was recorded with.
+   std::string type;
+   for (const auto & topic : reader_->get_all_topics_and_types()) {
+     if (topic.name == "/chatter") {
+       type = topic.type;
+     }
+   }
+   if (type.empty()) {
+     throw std::runtime_error("The bag has no /chatter topic");
+   }
+   publisher_ = this->create_generic_publisher("chatter", type, 10);
+
 ``ReaderWriterFactory::make_reader()`` returns a reader that can also open compressed bags, so
 the reader works with the bags of ``compressed_bag_recorder`` too.
 
-Every 100 ms the timer reads messages until it finds one of ``chatter``, and publishes its
-bytes as they are:
+Every 100 ms the timer reads messages until it finds one of ``/chatter``, and publishes its
+bytes as they are.
+When the bag has no more messages, it shuts down rclcpp, so ``rclcpp::spin()`` returns and the
+program exits:
 
 .. code-block:: cpp
 
@@ -377,14 +392,16 @@ bytes as they are:
      while (reader_->has_next()) {
        rosbag2_storage::SerializedBagMessageSharedPtr msg = reader_->read_next();
 
-       if (msg->topic_name != "chatter") {
+       if (msg->topic_name != "/chatter") {
          continue;
        }
        rclcpp::SerializedMessage serialized_msg(*msg->serialized_data);
        std::cout << "Publish serialized data to " << msg->topic_name << ".\n";
        publisher_->publish(serialized_msg);
-       break;
+       return;
      }
+     std::cout << "No more messages, stopping.\n";
+     rclcpp::shutdown();
    }
 
 To publish the messages at the times they were recorded, use ``ros2 bag play`` or the
@@ -419,11 +436,11 @@ Make an input bag, for example with ``data_generator_executable``, and run it ag
    $ ros2 run rosbag2_examples_cpp compressed_bag_rewriter
    $ ls input_bag output_bag
    input_bag:
-   0_big_synthetic_bag_2026_12_17-15_35_45.mcap
+   0_big_synthetic_bag_2026_12_17-17_44_08.mcap
    metadata.yaml
 
    output_bag:
-   0_output_bag_2026_12_17-15_35_46.mcap
+   0_output_bag_2026_12_17-17_44_09.mcap
    metadata.yaml
 
 The output has the same 100 messages; its ``metadata.yaml`` records the compression:
