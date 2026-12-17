@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <exception>
+#include <iostream>
 #include <utility>
 #include <vector>
 
@@ -39,7 +41,12 @@ int main(int, char **)
     rosbag2_transport::RecordOptions>> output_bags;
   output_bags.push_back({output_storage, record_options});
 
-  rosbag2_transport::bag_rewrite(input_bags, output_bags);
+  try {
+    rosbag2_transport::bag_rewrite(input_bags, output_bags);
+  } catch (const std::exception & e) {
+    std::cerr << e.what() << std::endl;
+    return 1;
+  }
 
   return 0;
 }

@@ -13,7 +13,9 @@
 // limitations under the License.
 
 #include <chrono>
+#include <exception>
 #include <functional>
+#include <iostream>
 #include <memory>
 
 #include "example_interfaces/msg/int32.hpp"
@@ -67,7 +69,13 @@ private:
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<DataGenerator>());
+  try {
+    rclcpp::spin(std::make_shared<DataGenerator>());
+  } catch (const std::exception & e) {
+    std::cerr << e.what() << std::endl;
+    rclcpp::shutdown();
+    return 1;
+  }
   rclcpp::shutdown();
   return 0;
 }

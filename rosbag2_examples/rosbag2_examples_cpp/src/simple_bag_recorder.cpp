@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <exception>
 #include <functional>
+#include <iostream>
 #include <memory>
 
 #include "example_interfaces/msg/string.hpp"
@@ -55,7 +57,13 @@ private:
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<SimpleBagRecorder>());
+  try {
+    rclcpp::spin(std::make_shared<SimpleBagRecorder>());
+  } catch (const std::exception & e) {
+    std::cerr << e.what() << std::endl;
+    rclcpp::shutdown();
+    return 1;
+  }
   rclcpp::shutdown();
   return 0;
 }

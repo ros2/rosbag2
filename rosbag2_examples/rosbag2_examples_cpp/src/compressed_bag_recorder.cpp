@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <exception>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <utility>
 
@@ -45,7 +47,7 @@ public:
       compression_options);
 
     writer_ = std::make_unique<rosbag2_cpp::Writer>(std::move(compressed_writer));
-    writer_->open("my_bag");
+    writer_->open("my_compressed_bag");
 
     subscription_ = this->create_subscription<example_interfaces::msg::String>(
       "chatter", 10, std::bind(&CompressedBagRecorder::topic_callback, this, _1));
@@ -66,7 +68,13 @@ private:
 int main(int argc, char *argv[])
 {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<CompressedBagRecorder>());
+  try {
+    rclcpp::spin(std::make_shared<CompressedBagRecorder>());
+  } catch (const std::exception & e) {
+    std::cerr << e.what() << std::endl;
+    rclcpp::shutdown();
+    return 1;
+  }
   rclcpp::shutdown();
   return 0;
 }
