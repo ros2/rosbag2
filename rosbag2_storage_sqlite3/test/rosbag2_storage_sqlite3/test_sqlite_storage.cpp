@@ -565,6 +565,17 @@ TEST_F(StorageTestFixture, throws_on_invalid_pragma_in_config_file) {
     std::runtime_error);
 }
 
+TEST_F(StorageTestFixture, failed_open_does_not_leave_a_database_file) {
+  const auto invalid_yaml = "write:\n  pragmas: [\"unrecognized_pragma_name = 2\"]\n";
+  const auto options = make_storage_options_with_config(invalid_yaml, kPluginID);
+  const auto writable_storage = std::make_unique<rosbag2_storage_plugins::SqliteStorage>();
+
+  EXPECT_THROW(
+    writable_storage->open(options, rosbag2_storage::storage_interfaces::IOFlag::READ_WRITE),
+    std::runtime_error);
+  EXPECT_FALSE(std::filesystem::exists(options.uri + ".db3"));
+}
+
 TEST_F(StorageTestFixture, does_not_throw_on_message_too_big) {
   // Check that storage does not throw when a message is too large to be stored.
 

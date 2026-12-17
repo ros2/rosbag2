@@ -521,7 +521,14 @@ TEST_F(SequentialWriterTest, open_throws_error_on_invalid_splitting_size) {
 
   std::string rmw_format = "rmw_format";
 
-  EXPECT_THROW(writer_->open(storage_options_, {rmw_format, rmw_format}), std::runtime_error);
+  try {
+    writer_->open(storage_options_, {rmw_format, rmw_format});
+    FAIL() << "open() didn't throw on a splitting size below the minimum";
+  } catch (const std::runtime_error & e) {
+    EXPECT_THAT(e.what(), HasSubstr("Please provide a value of at least 10."));
+  }
+  // The bag directory created by open() is removed again, so the same URI can be reused.
+  EXPECT_FALSE(fs::exists(storage_options_.uri));
 }
 
 TEST_F(SequentialWriterTest, bagfile_size_is_checked_on_every_write) {

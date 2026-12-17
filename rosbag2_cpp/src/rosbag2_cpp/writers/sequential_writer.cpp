@@ -143,19 +143,27 @@ void SequentialWriter::open(
   }
 
   storage_options_.uri = format_storage_uri(base_folder_, 0);
-  storage_ = storage_factory_->open_read_write(storage_options_);
-  if (!storage_) {
-    throw std::runtime_error("No storage could be initialized. Abort");
-  }
+  try {
+    storage_ = storage_factory_->open_read_write(storage_options_);
+    if (!storage_) {
+      throw std::runtime_error("No storage could be initialized. Abort");
+    }
 
-  if (storage_options_.max_bagfile_size != 0 &&
-    storage_options_.max_bagfile_size < storage_->get_minimum_split_file_size())
-  {
-    std::stringstream error;
-    error << "Invalid bag splitting size given. Please provide a value greater than " <<
-      storage_->get_minimum_split_file_size() << ". Specified value of " <<
-      storage_options.max_bagfile_size;
-    throw std::runtime_error{error.str()};
+    if (storage_options_.max_bagfile_size != 0 &&
+      storage_options_.max_bagfile_size < storage_->get_minimum_split_file_size())
+    {
+      std::stringstream error;
+      error << "Invalid bag splitting size given. Please provide a value of at least " <<
+        storage_->get_minimum_split_file_size() << ". Specified value of " <<
+        storage_options.max_bagfile_size;
+      throw std::runtime_error{error.str()};
+    }
+  } catch (...) {
+    // Remove the bag directory created above, so the same URI can be used again.
+    storage_.reset();
+    std::error_code ec;
+    fs::remove_all(storage_path, ec);
+    throw;
   }
 
   use_cache_ =
