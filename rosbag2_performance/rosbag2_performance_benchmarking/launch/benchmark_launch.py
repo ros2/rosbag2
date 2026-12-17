@@ -50,7 +50,6 @@ import os
 import pathlib
 import shutil
 import signal
-import sys
 import time
 
 from ament_index_python import get_package_share_directory
@@ -83,39 +82,23 @@ _producer_cpu_affinity = []
 _recorder_cpu_affinity = []
 
 
-def _parse_arguments(args=sys.argv[4:]):
-    """Parse benchmark and producers config file paths."""
-    bench_cfg_path = None
-    producers_cfg_path = None
-    err_str = 'Missing or invalid arguments detected. ' \
-        'Launchfile requires "benchmark:=" and "producers:=" arguments ' \
-        'with coresponding config files.'
-
-    if len(args) != 2:
-        raise RuntimeError(err_str)
-
-    else:
-        for arg in args:
-            if 'benchmark:=' in arg:
-                bench_cfg_path = pathlib.Path(arg.replace('benchmark:=', ''))
-                if not bench_cfg_path.is_file():
-                    raise RuntimeError(
-                        'Batch config file {} does not exist.'.format(bench_cfg_path)
-                    )
-            elif 'producers:=' in arg:
-                producers_cfg_path = pathlib.Path(arg.replace('producers:=', ''))
-                if not producers_cfg_path.is_file():
-                    raise RuntimeError(
-                        'Producers config file {} does not exist.'.format(producers_cfg_path)
-                    )
-            else:
-                raise RuntimeError(err_str)
-        return bench_cfg_path, producers_cfg_path
+def _parse_arguments(bench_cfg, producers_cfg):
+    """Check the benchmark and producers config file paths."""
+    bench_cfg_path = pathlib.Path(bench_cfg)
+    if not bench_cfg_path.is_file():
+        raise RuntimeError(
+            'Batch config file {} does not exist.'.format(bench_cfg_path)
+        )
+    producers_cfg_path = pathlib.Path(producers_cfg)
+    if not producers_cfg_path.is_file():
+        raise RuntimeError(
+            'Producers config file {} does not exist.'.format(producers_cfg_path)
+        )
+    return bench_cfg_path, producers_cfg_path
 
 
 def _copy_config_files():
     """Copy benchmark and producers config files to benchmark folder."""
-    global _bench_cfg_path, _producers_cfg_path
     # Copy yaml configs for current benchmark after benchmark is finished
     benchmark_path = pathlib.Path(_producer_nodes[0]['parameters']['bag_folder'])
     shutil.copy(str(_bench_cfg_path), str(benchmark_path.with_name('benchmark.yaml')))
@@ -131,7 +114,6 @@ def _launch_sequence(transport):
 
     :param" transport If True launch a 'ros2 bag record' process, else a producer node.
     """
-    global _producer_idx, _producer_nodes, _rosbag_processes
     if _producer_idx == len(_producer_nodes):
         _copy_config_files()
         return launch.actions.LogInfo(msg='Benchmark finished!')
@@ -145,7 +127,7 @@ def _launch_sequence(transport):
 
 def _rosbag_proc_started(event, context):
     """Register current rosbag2 PID so we can terminate it when producer exits."""
-    global _rosbag_pid, _rosbag_process, _recorder_cpu_affinity
+    global _rosbag_pid, _rosbag_process
     _rosbag_pid = event.pid
     _rosbag_process = psutil.Process(_rosbag_pid)
     if len(_recorder_cpu_affinity) > 0:
@@ -160,7 +142,7 @@ def _rosbag_ready_check(event):
     """
     target_str = 'Listening for topics...'
     if target_str in event.text.decode():
-        global _recorder_cpu_usage, _rosbag_process
+        global _recorder_cpu_usage
         _rosbag_process.cpu_percent()
         _recorder_cpu_usage = 0.0
         return _launch_sequence(transport=False)
@@ -184,7 +166,7 @@ def _rosbag_proc_exited(event, context):
 
 def _results_writer_exited(event, context):
     """Start next rosbag2 record process or launch new producer on exit."""
-    global _producer_idx, _producer_nodes
+    global _producer_idx
 
     node_params = _producer_nodes[_producer_idx]['parameters']
     transport = node_params['transport']
@@ -207,8 +189,8 @@ def _results_writer_exited(event, context):
 
 def _producer_node_started(event, context):
     """Log current benchmark progress on producer start."""
-    global _producer_idx, _producer_pid, _producer_process, _producer_cpu_usage
-    global _cpu_usage_per_core, _producer_cpu_affinity
+    global _producer_pid, _producer_process, _producer_cpu_usage
+    global _cpu_usage_per_core
     _producer_pid = event.pid
     _producer_process = psutil.Process(_producer_pid)
     if len(_producer_cpu_affinity) > 0:
@@ -230,7 +212,7 @@ def _producer_node_finished_check(event):
     """
     target_str = 'Producer threads finished'
     if target_str in event.text.decode():
-        global _producer_cpu_usage, _producer_process
+        global _producer_cpu_usage
         try:
             _producer_cpu_usage = _producer_process.cpu_percent()
         except psutil.NoSuchProcess as e:
@@ -248,8 +230,8 @@ def _producer_node_exited(event, context):
 
     Handles clearing of bags.
     """
-    global _producer_idx, _producer_nodes, _rosbag_pid, _recorder_cpu_usage, _rosbag_process
-    global _producer_cpu_usage, _cpu_usage_per_core
+    global _rosbag_pid, _recorder_cpu_usage
+    global _cpu_usage_per_core
     parameters = _parameters[_producer_idx]
     node_params = _producer_nodes[_producer_idx]['parameters']
     transport = node_params['transport']
@@ -297,7 +279,8 @@ def _producer_node_exited(event, context):
         storage_id = node_params['storage_id']
     if storage_id == 'sqlite3' or storage_id == 'mcap':
         file_ext_mask = '*.mcap' if storage_id == 'mcap' else '*.db3'
-        bag_files = pathlib.Path.cwd().joinpath(node_params['bag_folder']).glob(file_ext_mask)
+        bag_files = list(
+            pathlib.Path.cwd().joinpath(node_params['bag_folder']).glob(file_ext_mask))
         #  Raise error if bag_files is empty.
         if not bag_files:
             return [
@@ -372,11 +355,13 @@ def _producer_node_exited(event, context):
     ]
 
 
-def generate_launch_description():
-    """Generate launch description for ros2 launch system."""
-    global _producer_nodes, _bench_cfg_path, _producers_cfg_path
+def _setup_benchmark(context):
+    """Create the benchmark actions from the benchmark and producers config files."""
+    global _bench_cfg_path, _producers_cfg_path
     global _producer_cpu_affinity, _recorder_cpu_affinity
-    _bench_cfg_path, _producers_cfg_path = _parse_arguments()
+    _bench_cfg_path, _producers_cfg_path = _parse_arguments(
+        context.launch_configurations['benchmark'],
+        context.launch_configurations['producers'])
 
     # Parse yaml config for benchmark
     bench_cfg = None
@@ -703,7 +688,20 @@ def generate_launch_description():
     # Launch nodes one after another. Next node is launched after previous is finished.
     ld.add_action(_launch_sequence(transport=transport))
 
-    return ld
+    return [ld]
+
+
+def generate_launch_description():
+    """Generate launch description for ros2 launch system."""
+    return launch.LaunchDescription([
+        launch.actions.DeclareLaunchArgument(
+            'benchmark',
+            description='Path to the benchmark description file (yaml)'),
+        launch.actions.DeclareLaunchArgument(
+            'producers',
+            description='Path to the producers description file (yaml)'),
+        launch.actions.OpaqueFunction(function=_setup_benchmark),
+    ])
 
 
 if __name__ == '__main__':
