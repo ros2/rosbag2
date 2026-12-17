@@ -164,7 +164,7 @@ Lists of names are given as YAML lists, for example ``-p record.topics:="['/a', 
    Priority of the compression threads (the nice value on Linux).
 
 ``record.qos_profile_overrides_path`` (default: ``""``)
-   YAML file with the QoS of some topics.
+   YAML file with the QoS of some topics. Policies that are not in a profile keep their default.
 
 ``record.start_paused`` (default: ``false``)
    Start paused. Resume with ``~/resume``.
@@ -234,7 +234,7 @@ They fill a ``rosbag2_transport::PlayOptions``.
    Do not play what matches this regular expression.
 
 ``play.qos_profile_overrides_path`` (default: ``""``)
-   YAML file with the QoS of some topics.
+   YAML file with the QoS of some topics. Policies that are not in a profile keep their default.
 
 ``play.clock_publish_frequency`` (default: ``0.0``)
    Publish ``/clock`` at this rate, in Hz. 0: do not publish it.

@@ -113,26 +113,16 @@ each topic.
 The player has the same parameter, ``play.qos_profile_overrides_path``, for the publishers it
 creates.
 
-Every topic in the file needs the full profile. ``qos_overrides.yaml``:
+A profile only needs the policies it changes; the others keep the default values (keep last 10,
+reliable, volatile, no deadline, lifespan or lease duration).
+The keys are ``history``, ``depth``, ``reliability``, ``durability``, ``deadline``, ``lifespan``,
+``liveliness``, ``liveliness_lease_duration`` and ``avoid_ros_namespace_conventions``; any other
+key is an error. ``qos_overrides.yaml``:
 
 .. code-block:: yaml
 
    /chatter:
-     history: keep_last
-     depth: 10
      reliability: best_effort
-     durability: volatile
-     deadline:
-       sec: 0
-       nsec: 0
-     lifespan:
-       sec: 0
-       nsec: 0
-     liveliness: system_default
-     liveliness_lease_duration:
-       sec: 0
-       nsec: 0
-     avoid_ros_namespace_conventions: false
 
 With a talker running, record ``/chatter`` with this file:
 
@@ -141,7 +131,7 @@ With a talker running, record ``/chatter`` with this file:
    $ ros2 run rosbag2 recorder --ros-args -p record.disable_keyboard_controls:=true -p record.topics:="['/chatter']" -p record.qos_profile_overrides_path:=qos_overrides.yaml -p storage.uri:=bag_qos
 
 The recorder logs ``Overriding subscription profile for /chatter``, and ``ros2 topic info``
-shows its subscription as best effort (excerpt):
+shows its subscription as best effort, with the default history and durability (excerpt):
 
 .. code-block:: console
 
@@ -154,7 +144,7 @@ shows its subscription as best effort (excerpt):
    Topic type: example_interfaces/msg/String
    Topic type hash: RIHS01_5509d866a579951f2fc6c19577c32605ba16f308cae7b498341d79536d4eb06b
    Endpoint type: SUBSCRIPTION
-   GID: 01.0f.dc.2a.fc.5b.31.99.00.00.00.00.00.00.29.04
+   GID: 01.0f.dc.2a.ba.24.23.2b.00.00.00.00.00.00.29.04
    QoS profile:
      Reliability: BEST_EFFORT
      History (Depth): KEEP_LAST (10)
@@ -163,6 +153,15 @@ shows its subscription as best effort (excerpt):
      Deadline: Infinite
      Liveliness: AUTOMATIC
      Liveliness lease duration: Infinite
+
+A key that is not a QoS policy stops the node, for example ``reliabilty`` instead of
+``reliability``:
+
+.. code-block:: console
+
+   $ ros2 run rosbag2 recorder --ros-args -p record.disable_keyboard_controls:=true -p record.qos_profile_overrides_path:=qos_typo.yaml -p storage.uri:=bag_typo
+   [FATAL] [1797508766.173229280] [rosbag2]: Failed to start: Exception on parsing QoS overrides file 'qos_typo.yaml': Unexpected key 'reliabilty' in the QoS profile of topic '/chatter'
+   [ros2run]: Process exited with failure 1
 
 Control a recording with services
 ---------------------------------

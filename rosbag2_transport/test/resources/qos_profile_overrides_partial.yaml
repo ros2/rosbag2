@@ -1,0 +1,4 @@
+/partial_topic_qos:
+  history: keep_last
+  depth: 5
+  reliability: best_effort

@@ -18,10 +18,12 @@
 #include <cstdlib>
 #include <exception>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -43,6 +45,34 @@ namespace rosbag2_transport
 
 namespace param_utils
 {
+/// Load a QoS override file: a map of topic names to QoS profiles.
+/// A profile only needs the policies it changes; the others keep the rosbag2 default values.
+std::unordered_map<std::string, rclcpp::QoS> load_qos_profile_overrides(const std::string & path)
+{
+  static const std::set<std::string> known_keys{
+    "history", "depth", "reliability", "durability", "deadline", "lifespan", "liveliness",
+    "liveliness_lease_duration", "avoid_ros_namespace_conventions"};
+  std::unordered_map<std::string, rclcpp::QoS> overrides;
+  try {
+    YAML::Node yaml_file = YAML::LoadFile(path);
+    for (const auto & topic_qos : yaml_file) {
+      const auto topic = topic_qos.first.as<std::string>();
+      for (const auto & policy : topic_qos.second) {
+        const auto key = policy.first.as<std::string>();
+        if (known_keys.count(key) == 0) {
+          throw std::runtime_error(
+                  "Unexpected key '" + key + "' in the QoS profile of topic '" + topic + "'");
+        }
+      }
+      overrides.emplace(topic, topic_qos.second.as<rosbag2_storage::Rosbag2QoS>());
+    }
+  } catch (const std::exception & ex) {
+    throw std::runtime_error(
+            "Exception on parsing QoS overrides file '" + path + "': " + ex.what());
+  }
+  return overrides;
+}
+
 rcl_interfaces::msg::ParameterDescriptor int_param_description(
   std::string description, int64_t min,
   int64_t max)
@@ -195,18 +225,8 @@ PlayOptions get_play_options_from_node_params(rclcpp::Node & node)
     node.declare_parameter<std::string>("play.qos_profile_overrides_path", "");
 
   if (!qos_profile_overrides_path.empty()) {
-    try {
-      YAML::Node yaml_file = YAML::LoadFile(qos_profile_overrides_path);
-      for (auto topic_qos : yaml_file) {
-        play_options.topic_qos_profile_overrides
-        .emplace(
-          topic_qos.first.as<std::string>(),
-          topic_qos.second.as<rosbag2_storage::Rosbag2QoS>());
-      }
-    } catch (const YAML::Exception & ex) {
-      throw std::runtime_error(
-              std::string("Exception on parsing QoS ovverrides file: ") + ex.what());
-    }
+    play_options.topic_qos_profile_overrides =
+      param_utils::load_qos_profile_overrides(qos_profile_overrides_path);
   }
 
   play_options.loop = node.declare_parameter<bool>("play.loop", false);
@@ -376,18 +396,8 @@ RecordOptions get_record_options_from_node_params(rclcpp::Node & node)
     node.declare_parameter<std::string>("record.qos_profile_overrides_path", "");
 
   if (!qos_profile_overrides_path.empty()) {
-    try {
-      YAML::Node yaml_file = YAML::LoadFile(qos_profile_overrides_path);
-      for (auto topic_qos : yaml_file) {
-        record_options.topic_qos_profile_overrides
-        .emplace(
-          topic_qos.first.as<std::string>(),
-          topic_qos.second.as<rosbag2_storage::Rosbag2QoS>());
-      }
-    } catch (const YAML::Exception & ex) {
-      throw std::runtime_error(
-              std::string("Exception on parsing QoS ovverrides file: ") + ex.what());
-    }
+    record_options.topic_qos_profile_overrides =
+      param_utils::load_qos_profile_overrides(qos_profile_overrides_path);
   }
 
   record_options.include_hidden_topics =
