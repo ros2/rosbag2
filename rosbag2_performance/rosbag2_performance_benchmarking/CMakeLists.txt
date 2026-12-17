@@ -89,6 +89,13 @@ install(DIRECTORY
   DESTINATION share/${PROJECT_NAME}
 )
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_benchmark_publishers test/test_benchmark_publishers.py
+    ENV BENCHMARK_PUBLISHERS=$<TARGET_FILE:benchmark_publishers>
+    TIMEOUT 120)
+endif()
+
 if(BUILD_TESTING AND ENABLE_ROSBAG2_BENCHMARK_TESTS)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()

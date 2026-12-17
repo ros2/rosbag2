@@ -95,9 +95,10 @@ template<typename T>
 void MessageProducer<T>::resize(size_t size)
 {
   (void)size;
-  throw std::runtime_error(
-          "Resize not implemented for type: " +
-          std::string(rosidl_generator_traits::data_type<T>()));
+  throw std::invalid_argument(
+          "msg_size_bytes can't be used with " +
+          std::string(rosidl_generator_traits::data_type<T>()) +
+          ": only ByteArray, Image and PointCloud2 messages can be resized");
 }
 
 template<>

@@ -219,7 +219,14 @@ void WriterBenchmark::start_producers()
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  auto bench = std::make_shared<WriterBenchmark>("rosbag2_performance_benchmarking_node");
+  std::shared_ptr<WriterBenchmark> bench;
+  try {
+    bench = std::make_shared<WriterBenchmark>("rosbag2_performance_benchmarking_node");
+  } catch (const std::exception & e) {
+    RCLCPP_FATAL(rclcpp::get_logger("writer_benchmark"), "%s", e.what());
+    rclcpp::shutdown();
+    return 1;
+  }
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(bench);
 
