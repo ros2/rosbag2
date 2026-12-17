@@ -161,6 +161,20 @@ SqliteStorage::~SqliteStorage()
   if (active_transaction_) {
     commit_transaction();
   }
+  if (database_ && storage_mode_ != rosbag2_storage::storage_interfaces::IOFlag::READ_ONLY) {
+    // WAL mode (e.g. the "resilient" preset) is stored in the file, and opening a WAL database
+    // needs to create its -wal and -shm files, even to read it. Move everything into the .db3
+    // and switch back to the default journal, so a finished bag can be read from anywhere.
+    try {
+      if (database_->query_pragma_value("journal_mode") == "wal") {
+        database_->prepare_statement("PRAGMA wal_checkpoint(TRUNCATE);")->execute_and_reset();
+        database_->prepare_statement("PRAGMA journal_mode = DELETE;")->execute_and_reset();
+      }
+    } catch (const std::exception & e) {
+      ROSBAG2_STORAGE_DEFAULT_PLUGINS_LOG_WARN_STREAM(
+        "Could not switch '" << relative_path_ << "' out of WAL mode: " << e.what());
+    }
+  }
 }
 
 SqliteStorage::PresetProfile SqliteStorage::parse_preset_profile(const std::string & profile_string)

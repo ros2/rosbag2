@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>  // NOLINT cpplint: FP, filesystem is a C++17 system header
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -90,6 +91,32 @@ TEST_F(StorageTestFixture, string_messages_are_written_and_read_to_and_from_sqli
     EXPECT_THAT(read_messages[i]->topic_name, Eq(topics[i]));
     EXPECT_THAT(read_messages[i]->serialization_format, Eq(std::get<4>(messages[i])));
   }
+}
+
+TEST_F(StorageTestFixture, closing_a_wal_database_switches_it_back_to_the_default_journal) {
+  auto writable_storage = std::make_shared<rosbag2_storage_plugins::SqliteStorage>();
+  auto options = rosbag2_storage::StorageOptions{};
+  options.uri = (std::filesystem::path(temporary_dir_path_) / "rosbag").generic_string();
+  options.storage_id = plugin_id_;
+  options.storage_preset_profile = "resilient";
+  writable_storage->open(options);
+  ASSERT_EQ(writable_storage->get_storage_setting("journal_mode"), "wal");
+  write_messages_to_sqlite(
+    {std::make_tuple("first message", 1, "topic1", "type1", "rmw1"),
+      std::make_tuple("second message", 2, "topic1", "type1", "rmw1")}, writable_storage);
+  const auto db_path =
+    std::filesystem::path(temporary_dir_path_) / writable_storage->get_relative_file_path();
+  writable_storage.reset();
+
+  // The write and read format versions in the file header are 2 in WAL mode and 1 otherwise.
+  std::ifstream db_file(db_path, std::ios::binary);
+  char versions[2] = {0, 0};
+  db_file.seekg(18);
+  db_file.read(versions, 2);
+  EXPECT_EQ(versions[0], 1);
+  EXPECT_EQ(versions[1], 1);
+  EXPECT_FALSE(std::filesystem::exists(db_path.generic_string() + "-wal"));
+  EXPECT_THAT(read_all_messages_from_sqlite(), SizeIs(2));
 }
 
 TEST_F(StorageTestFixture, check_get_bagfile_size_in_read_only_mode) {

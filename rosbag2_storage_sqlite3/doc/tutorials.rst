@@ -227,15 +227,18 @@ Choosing the SQLite settings in a file
    .. code-block:: console
 
       $ ls safe_bag
-      0_safe_bag_2026_12_17-12_16_07.db3  0_safe_bag_2026_12_17-12_16_07.db3-shm  0_safe_bag_2026_12_17-12_16_07.db3-wal
+      0_safe_bag_2026_12_17-13_43_03.db3  0_safe_bag_2026_12_17-13_43_03.db3-shm  0_safe_bag_2026_12_17-13_43_03.db3-wal
 
 3. Stop the recording with ``Ctrl+C``.
-   The file is still in WAL mode:
+   The messages are now in the ``.db3`` file, and the file is back in the
+   default journal mode:
 
    .. code-block:: console
 
-      $ sqlite3 safe_bag/0_safe_bag_2026_12_17-12_16_07.db3 "PRAGMA journal_mode;"
-      wal
+      $ ls safe_bag
+      0_safe_bag_2026_12_17-13_43_03.db3  metadata.yaml
+      $ sqlite3 safe_bag/0_safe_bag_2026_12_17-13_43_03.db3 "PRAGMA journal_mode;"
+      delete
 
 To see what the settings cost, this script writes the same 1 KB messages
 with ``none``, with ``resilient`` and with ``safe_write.yaml``, and prints
