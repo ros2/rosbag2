@@ -15,7 +15,7 @@ ros2 launch rosbag2_performance_benchmarking benchmark_launch.py benchmark:=<ben
 ```
 
 The results go to `<bag_root_folder>/<benchmark name>/results.csv`.
-`scripts/report_gen.py -i <benchmark directory>` prints a summary.
+`ros2 run rosbag2_performance_benchmarking report_gen.py -i <benchmark directory>` prints a summary.
 
 Examples are in the `config` directory of this package.
 They are sized for powerful machines; the documentation starts with a small load that runs in a

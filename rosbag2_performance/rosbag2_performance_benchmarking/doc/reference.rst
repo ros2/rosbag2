@@ -179,11 +179,10 @@ Output files
 The report script
 -----------------
 
-``scripts/report_gen.py -i <benchmark directory>`` is in the sources, not installed. It reads
+``ros2 run rosbag2_performance_benchmarking report_gen.py -i <benchmark directory>`` reads
 ``results.csv``, ``benchmark.yaml`` and ``producers.yaml`` and prints, for each combination of
 compression, compression queue, compression threads and bag size, the minimum, average and maximum
-share of recorded messages per storage configuration file and cache size.
-It doesn't split the results by ``storage_id``.
+share of recorded messages per storage plugin, storage configuration file and cache size.
 
 Shipped configurations
 ----------------------
