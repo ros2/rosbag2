@@ -44,7 +44,8 @@ public:
     producer_initialize_(producer_initialize),
     producer_callback_(producer_callback),
     producer_finalize_(producer_finalize),
-    sleep_time_(configuration_.frequency == 0 ? 1 : 1000 / configuration_.frequency),
+    period_(std::chrono::nanoseconds(
+        configuration_.frequency == 0 ? 1000000 : 1000000000 / configuration_.frequency)),
     message_(std::make_shared<rosbag2_performance_benchmarking_msgs::msg::ByteArray>())
   {
     msg_utils::helpers::generate_data(*message_, configuration_.message_size);
@@ -53,12 +54,16 @@ public:
   void run()
   {
     producer_initialize_();
+    // Schedule the messages on a steady clock, so that the time spent in the callback
+    // doesn't lower the rate.
+    auto next_time = std::chrono::steady_clock::now();
     for (auto i = 0u; i < configuration_.max_count; ++i) {
       if (!rclcpp::ok()) {
         break;
       }
       producer_callback_(message_);
-      std::this_thread::sleep_for(std::chrono::milliseconds(sleep_time_));
+      next_time += period_;
+      std::this_thread::sleep_until(next_time);
     }
     producer_finalize_();
   }
@@ -68,7 +73,7 @@ private:
   producer_initialize_function_t producer_initialize_;
   producer_callback_function_t producer_callback_;
   producer_finalize_function_t producer_finalize_;
-  unsigned int sleep_time_;  // in milliseconds
+  std::chrono::nanoseconds period_;
   // for simplification, this pointer will be reused
   std::shared_ptr<rosbag2_performance_benchmarking_msgs::msg::ByteArray> message_;
 };

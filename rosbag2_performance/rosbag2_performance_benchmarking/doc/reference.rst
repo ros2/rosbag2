@@ -99,9 +99,9 @@ All keys are under ``rosbag2_performance_benchmarking_node.ros__parameters.publi
    Messages per topic.
 
 ``<group>.rate_hz``
-   Messages per second on each topic. ``0`` is rejected. ``writer_benchmark`` waits a whole number
-   of milliseconds between messages (``1000 / rate_hz``), so rates above 100 Hz are only
-   approximate there; ``benchmark_publishers`` keeps the rate.
+   Messages per second on each topic. ``0`` is rejected. Both ``writer_benchmark`` and
+   ``benchmark_publishers`` schedule the messages on a steady clock, so they keep the rate as long
+   as the machine can produce the messages fast enough.
 
 ``<group>.msg_size_bytes``
    Message size. Required for ``ByteArray`` messages; only ``ByteArray``, ``Image`` and

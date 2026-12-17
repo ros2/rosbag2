@@ -89,8 +89,8 @@ The launch file needs exactly the two arguments ``benchmark:=`` and ``producers:
    [writer_benchmark-1] [INFO] [rosbag2_performance_benchmarking_node]: Producer threads finished
    [writer_benchmark-1] [INFO] [rosbag2_cpp]: Writing remaining messages from cache to the bag. It may take a while
    [writer_benchmark-1] [WARN] [rosbag2_cpp]: Cache buffers lost messages per topic:
-   [writer_benchmark-1] 	large_1: 2
-   [writer_benchmark-1] Total lost: 2
+   [writer_benchmark-1] 	large_1: 1
+   [writer_benchmark-1] Total lost: 1
    [writer_benchmark-1] [INFO] [rosbag2_performance_benchmarking_node]: Benchmark terminated
    [INFO] [writer_benchmark-1]: process has finished cleanly [pid N]
    [INFO] [results_writer-2]: process started with pid [N]
@@ -99,7 +99,7 @@ The launch file needs exactly the two arguments ``benchmark:=`` and ``producers:
    ...
    [INFO] [launch.user]: Benchmark finished!
 
-The first run already lost two of the 1 MB messages: its cache (100 KB) is smaller than one message.
+The first run already lost one of the 1 MB messages: its cache (100 KB) is smaller than one message.
 The whole benchmark took about 25 seconds.
 
 The results
@@ -110,7 +110,7 @@ files, the kind of benchmark and the start time:
 
 .. code-block:: console
 
-   $ ls /tmp/rosbag2_benchmark/writer_only_small_producers_no_transport_2026-12-17_15-42-30
+   $ ls /tmp/rosbag2_benchmark/writer_only_small_producers_no_transport_2026-12-17_19-48-37
    benchmark.yaml
    producers.yaml
    results.csv
@@ -127,12 +127,12 @@ of the bag files, which are deleted after the run unless ``preserve_bags`` is ``
 
 .. code-block:: console
 
-   $ cd /tmp/rosbag2_benchmark/writer_only_small_producers_no_transport_2026-12-17_15-42-30
+   $ cd /tmp/rosbag2_benchmark/writer_only_small_producers_no_transport_2026-12-17_19-48-37
    $ cat run_0_mcap_100000_default_compression_1_0_default_config_0/bagfiles_info.yaml
    "bagfiles":
-   - "0_run_0_mcap_100000_default_compression_1_0_default_config_0_2026_12_17-15_42_30.mcap":
-       "size": 20108855
-   "total_size": 20108855
+   - "0_run_0_mcap_100000_default_compression_1_0_default_config_0_2026_12_17-19_48_37.mcap":
+       "size": 21109299
+   "total_size": 21109299
 
 ``results.csv`` has one line per publisher group and run, separated by spaces.
 These are its first columns (the rest are the CPU load of each core):
@@ -140,12 +140,12 @@ These are its first columns (the rest are the CPU load of each core):
 .. code-block:: text
 
    storage_id instances frequency message_size total_messages_sent cache_size max_bagfile_size storage_config compression compression_queue compression_threads total_produced total_recorded_count producer_cpu_usage recorder_cpu_usage
-   mcap 10 100 1000 200 100000 0   1 0 2000 2000 0.00 4.80
-   mcap 1 10 1000000 20 100000 0   1 0 20 18 0.00 4.80
-   sqlite3 10 100 1000 200 100000 0   1 0 2000 2000 0.00 5.80
-   sqlite3 1 10 1000000 20 100000 0   1 0 20 19 0.00 5.80
-   mcap 10 100 1000 200 10000000 0   1 0 2000 2000 0.00 3.90
-   mcap 1 10 1000000 20 10000000 0   1 0 20 20 0.00 3.90
+   mcap 10 100 1000 200 100000 0   1 0 2000 2000 0.00 2.90
+   mcap 1 10 1000000 20 100000 0   1 0 20 19 0.00 2.90
+   sqlite3 10 100 1000 200 100000 0   1 0 2000 2000 0.00 3.90
+   sqlite3 1 10 1000000 20 100000 0   1 0 20 15 0.00 3.90
+   mcap 10 100 1000 200 10000000 0   1 0 2000 2000 0.00 2.90
+   mcap 1 10 1000000 20 10000000 0   1 0 20 20 0.00 2.90
    ...
 
 ``total_produced`` and ``total_recorded_count`` are the numbers to compare.
@@ -156,7 +156,7 @@ The script is not installed; run it from the rosbag2 sources:
 
 .. code-block:: console
 
-   $ python3 rosbag2/rosbag2_performance/rosbag2_performance_benchmarking/scripts/report_gen.py -i /tmp/rosbag2_benchmark/writer_only_small_producers_no_transport_2026-12-17_15-42-30
+   $ python3 rosbag2/rosbag2_performance/rosbag2_performance_benchmarking/scripts/report_gen.py -i /tmp/rosbag2_benchmark/writer_only_small_producers_no_transport_2026-12-17_19-48-37
    ...
    Results:
    	Repetitions: 2
@@ -166,7 +166,7 @@ The script is not installed; run it from the rosbag2 sources:
    	Compression queue size: 1
    	Recorded messages for different caches and storage config:
    		storage config: default:
-   			cache 100,000 - min: 80.00%, average: 95.00%, max: 100.00%
+   			cache 100,000 - min: 55.00%, average: 90.62%, max: 100.00%
    			cache 10,000,000 - min: 100.00%, average: 100.00%, max: 100.00%
    ======================== end of report ========================
 

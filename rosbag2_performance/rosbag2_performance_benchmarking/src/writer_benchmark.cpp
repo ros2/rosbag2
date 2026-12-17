@@ -77,7 +77,7 @@ void WriterBenchmark::start_benchmark()
         ++complete_count;
       }
 
-      if (!queue->is_empty()) {  // behave as if we received the message.
+      while (!queue->is_empty()) {  // behave as if we received the messages.
         auto message = std::make_shared<rosbag2_storage::SerializedBagMessage>();
 
         // The pointer memory is owned by the producer until past the termination of the while loop.
