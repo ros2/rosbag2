@@ -268,6 +268,8 @@ They fill a ``rosbag2_transport::PlayOptions``.
 
 ``play.message_order`` (default: ``RECEIVED_TIMESTAMP``)
    Order messages by the time they were received or sent: ``RECEIVED_TIMESTAMP`` or ``SENT_TIMESTAMP``.
+   Messages without a send timestamp, for example in ``sqlite3`` bags, use their receive timestamp,
+   and the player logs a warning.
 
 ``play.disable_keyboard_controls`` (default: ``false``)
    Do not read the keyboard.

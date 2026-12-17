@@ -487,6 +487,14 @@ private:
     }
   } bag_message_chronological_recv_timestamp_comparator;
 
+  /// \brief The send timestamp of a message, or its receive timestamp if the storage plugin did
+  /// not store a send timestamp (e.g. sqlite3, which reads it back as 0).
+  static rcutils_time_point_value_t send_or_recv_timestamp(
+    const rosbag2_storage::SerializedBagMessageSharedPtr & message)
+  {
+    return message->send_timestamp != 0 ? message->send_timestamp : message->recv_timestamp;
+  }
+
   /// Comparator for SerializedBagMessageSharedPtr to order chronologically by send_timestamp.
   static inline const struct
   {
@@ -494,7 +502,8 @@ private:
       const rosbag2_storage::SerializedBagMessageSharedPtr & l,
       const rosbag2_storage::SerializedBagMessageSharedPtr & r) const
     {
-      return l->send_timestamp > r->send_timestamp;  // Smaller timestamp comes first
+      // Smaller timestamp comes first
+      return send_or_recv_timestamp(l) > send_or_recv_timestamp(r);
     }
   } bag_message_chronological_send_timestamp_comparator;
 };
@@ -1401,7 +1410,13 @@ rcutils_time_point_value_t PlayerImpl::get_message_order_timestamp(
     case MessageOrder::RECEIVED_TIMESTAMP:
       return message->recv_timestamp;
     case MessageOrder::SENT_TIMESTAMP:
-      return message->send_timestamp;
+      if (message->send_timestamp == 0) {
+        RCLCPP_WARN_ONCE(
+          owner_->get_logger(),
+          "The bag has no send timestamps (the storage plugin may not store them). "
+          "Using the receive timestamps instead.");
+      }
+      return send_or_recv_timestamp(message);
     default:
       throw std::runtime_error(
         "unknown MessageOrder: " +
