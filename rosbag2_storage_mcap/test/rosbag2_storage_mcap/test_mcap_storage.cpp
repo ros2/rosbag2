@@ -259,6 +259,44 @@ TEST_F(TemporaryDirectoryFixture, can_write_and_read_basic_mcap_file)
   }
 }
 
+TEST_F(TemporaryDirectoryFixture, bagfile_size_grows_before_a_default_chunk_with_small_max_size)
+{
+  // The bag file size only counts the chunks written to the file. With a maximum bag file size
+  // smaller than the default chunk (1 MiB), the size must still reach the maximum after writing
+  // that much data, otherwise the bag can't be split at that size.
+  const uint64_t max_bagfile_size = 4096;
+  auto uri = std::filesystem::path(temporary_dir_path_) / "bag";
+  rosbag2_storage::StorageFactory factory;
+  rosbag2_storage::StorageOptions options;
+  options.uri = uri.generic_string();
+  options.storage_id = "mcap";
+  options.max_bagfile_size = max_bagfile_size;
+  auto writer = factory.open_read_write(options);
+
+  rosbag2_storage::TopicMetadata topic_metadata;
+  topic_metadata.name = "test_topic";
+  topic_metadata.type = "std_msgs/msg/String";
+  topic_metadata.serialization_format = "cdr";
+  writer->create_topic(topic_metadata, {"std_msgs/msg/String", "ros2msg", "string data", ""});
+
+  std_msgs::msg::String msg;
+  msg.data = std::string(1000, 'x');
+  rclcpp::Serialization<std_msgs::msg::String> serialization;
+  rclcpp::SerializedMessage serialized_msg;
+  serialization.serialize_message(&msg, &serialized_msg);
+
+  for (int i = 0; i < 10; ++i) {
+    auto bag_msg = std::make_shared<rosbag2_storage::SerializedBagMessage>();
+    bag_msg->serialized_data = std::shared_ptr<rcutils_uint8_array_t>(
+      const_cast<rcutils_uint8_array_t *>(&serialized_msg.get_rcl_serialized_message()),
+      [](rcutils_uint8_array_t * /* data */) {});
+    bag_msg->recv_timestamp = i;
+    bag_msg->topic_name = topic_metadata.name;
+    EXPECT_TRUE(writer->write_message(bag_msg));
+  }
+  EXPECT_GE(writer->get_bagfile_size(), max_bagfile_size);
+}
+
 TEST_F(TemporaryDirectoryFixture, can_write_mcap_with_zstd_configured_from_yaml)
 {
   auto uri = std::filesystem::path(temporary_dir_path_) / "bag";

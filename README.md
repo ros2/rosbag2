@@ -107,7 +107,8 @@ Rosbag2 offers the capability to split bag files when they reach a maximum size 
 
 _Splitting by size_: `ros2 bag record -a -b 100000` will split the bag files when they become greater than 100 kilobytes. The size is in bytes. This option defaults to `0`, which means data is written to a single file.
 The smallest accepted size depends on the storage plugin: `1024` bytes for MCAP (the default) and `86016` bytes for SQLite.
-MCAP writes messages in chunks (1 MiB by default), and the size is checked when a chunk is written to the file, so with MCAP a bag is split at the first chunk that takes it over the limit: `-b 100000` gives files of about 1 MiB.
+MCAP writes messages in chunks (1 MiB by default), and the size is checked when a chunk is written to the file, so a file can go over the limit by up to one chunk.
+When the limit is smaller than the chunk size, the MCAP plugin uses chunks of the limit's size, so `-b 100000` gives files of about 100 KB.
 
 _Splitting by time_: `ros2 bag record -a -d 9000` will split the bag files after a duration of `9000` seconds. This option defaults to `0`, which means data is written to a single file.
 
