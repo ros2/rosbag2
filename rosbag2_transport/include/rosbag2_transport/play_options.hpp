@@ -49,6 +49,7 @@ struct PlayOptions
 {
 public:
   size_t read_ahead_queue_size = 1000;
+  /// \brief Deprecated: not used.
   std::string node_prefix = "";
   float rate = 1.0;
 

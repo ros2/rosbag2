@@ -311,6 +311,29 @@ TEST_P(ComposableRecorderTests, recorder_inner_params_passed_as_append_override)
   EXPECT_TRUE(fs::is_directory(root_bag_path_));
 }
 
+TEST_P(ComposableRecorderTests, recorder_reads_static_topics_from_parameter) {
+  rclcpp::NodeOptions opts;
+  opts.append_parameter_override(
+    "record.static_topics_uri", _SRC_RESOURCES_DIR_PATH "/static_topics_list.yaml");
+  opts.append_parameter_override("storage.uri", root_bag_path_.generic_string());
+  opts.append_parameter_override("storage.storage_id", GetParam());
+
+  auto recorder = std::make_shared<MockComposableRecorder>(opts, "recorder_static_topics", false);
+  EXPECT_EQ(
+    recorder->get_record_options().static_topics_uri,
+    _SRC_RESOURCES_DIR_PATH "/static_topics_list.yaml");
+}
+
+TEST_P(ComposableRecorderTests, recorder_node_prefix_is_deprecated) {
+  rclcpp::NodeOptions opts;
+  opts.append_parameter_override("storage.uri", root_bag_path_.generic_string());
+  opts.append_parameter_override("storage.storage_id", GetParam());
+
+  auto recorder = std::make_shared<MockComposableRecorder>(opts, "recorder_node_prefix", false);
+  EXPECT_THAT(
+    recorder->describe_parameter("record.node_prefix").description, HasSubstr("Deprecated"));
+}
+
 TEST_P(ComposableRecorderTests, recorder_can_parse_parameters_from_file) {
   // _SRC_RESOURCES_DIR_PATH defined in CMakeLists.txt
   rclcpp::NodeOptions opts;

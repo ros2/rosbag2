@@ -98,6 +98,25 @@ Each line below is one run of the recorder, followed by the response of
 
      rosbag2_interfaces.srv.GetSubscribedTopics_Response(topics=['/robot1/status', '/robot2/status'])
 
+Topics can also be given with their types in a file, with ``record.static_topics_uri``.
+The recorder subscribes to them right away, without waiting to discover them.
+``static_topics.yaml``:
+
+.. code-block:: yaml
+
+   static_topics_and_types_list:
+     - [/chatter, example_interfaces/msg/String]
+
+.. code-block:: console
+
+   $ ros2 run rosbag2 recorder --ros-args -p record.disable_keyboard_controls:=true -p record.static_topics_uri:=static_topics.yaml -p storage.uri:=static_bag
+   [INFO] [1797509313.421801457] [rosbag2_recorder]: Event publisher thread: Started
+   [INFO] [1797509313.421803501] [rosbag2_recorder]: Reading static topics from static_topics.yaml
+   [INFO] [1797509313.422021336] [rosbag2_recorder]: Read 1 static topics
+   [INFO] [1797509313.423971282] [rosbag2_recorder]: Starting recording to 'static_bag'
+   [INFO] [1797509313.426366990] [rosbag2_recorder]: Subscribed to topic '/chatter'
+   [INFO] [1797509313.426382891] [rosbag2_recorder]: Recording...
+
 Services and actions are selected the same way, with ``record.services``,
 ``record.all_services``, ``record.actions`` and ``record.all_actions``.
 They are recorded through their introspection topics, so the nodes must have service
