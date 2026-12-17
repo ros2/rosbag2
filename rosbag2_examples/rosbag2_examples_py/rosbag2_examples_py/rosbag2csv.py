@@ -25,7 +25,12 @@ from rosidl_runtime_py.utilities import get_message
 
 
 def read_messages(input_bag: str):
-    reader = rosbag2_py.SequentialReader()
+    # Compressed bags need a SequentialCompressionReader, which refuses bags without compression.
+    metadata = rosbag2_py.Info().read_metadata(input_bag, '')
+    if metadata.compression_mode:
+        reader = rosbag2_py.SequentialCompressionReader()
+    else:
+        reader = rosbag2_py.SequentialReader()
     reader.open(
         rosbag2_py.StorageOptions(uri=input_bag),
         rosbag2_py.ConverterOptions('', ''),
@@ -40,14 +45,15 @@ def read_messages(input_bag: str):
         topic, data, timestamp, _ = reader.read_next_ext()
         msg_type = get_message(type_map[topic])
         msg = deserialize_message(data, msg_type)
-        yield topic, msg, timestamp
+        yield topic, type_map[topic], msg, timestamp
     del reader
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        '-i', '--input', help='input bag path (folder or filepath) to read from'
+        '-i', '--input', required=True,
+        help='input bag path (folder or filepath) to read from'
     )
 
     args = parser.parse_args()
@@ -56,16 +62,17 @@ def main():
         # Workaround for Bazel to support the relative path's for input and output files
         os.chdir(os.environ['BUILD_WORKING_DIRECTORY'])
 
-    with open(f'{args.input}.csv', 'w', newline='') as f_out:
+    # normpath() drops a trailing slash, so 'my_bag/' gives 'my_bag.csv' too.
+    with open(f'{os.path.normpath(args.input)}.csv', 'w', newline='') as f_out:
         csv_writer = csv.writer(f_out)
         # Write header
         csv_writer.writerow(['topic_name', 'topic_type', 'timestamp_ns', 'data'])
 
-        for topic_name, msg, timestamp_ns in read_messages(args.input):
-            # Convert to YAML
-            yaml_str = message_to_yaml(msg)
+        for topic_name, topic_type, msg, timestamp_ns in read_messages(args.input):
+            # Convert to YAML in flow style, which keeps each message on one line
+            yaml_str = message_to_yaml(msg, flow_style=True).rstrip('\n')
             # Write the YAML string in the 'data' field
-            csv_writer.writerow([topic_name, type(msg).__name__, timestamp_ns, yaml_str])
+            csv_writer.writerow([topic_name, topic_type, timestamp_ns, yaml_str])
             # print(f"{topic_name} ({type(msg).__name__}) [{timestamp_ns}]: '{yaml_str}'")
 
 

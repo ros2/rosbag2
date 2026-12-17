@@ -335,7 +335,7 @@ rosbag2csv
 ----------
 
 A command line tool that writes every message of a bag to a CSV file, with one row per message.
-It takes the bag with ``-i`` and writes ``<bag>.csv`` next to it:
+It takes the bag with ``-i``, which is required, and writes ``<bag>.csv`` next to it:
 
 .. code-block:: bash
 
@@ -343,25 +343,23 @@ It takes the bag with ``-i`` and writes ``<bag>.csv`` next to it:
 
 .. code-block:: text
 
-   [INFO] [1797518253.390284725] [rosbag2_storage]: Opened database 'big_synthetic_bag/0_big_synthetic_bag_2026_12_17-15_36_27.db3' for READ_ONLY.
+   [INFO] [1797527760.167442360] [rosbag2_storage]: Opened database 'big_synthetic_bag/0_big_synthetic_bag_2026_12_17-18_15_59.db3' for READ_ONLY.
 
 .. code-block:: bash
 
-   head -7 big_synthetic_bag.csv
+   head -4 big_synthetic_bag.csv
 
 .. code-block:: text
 
    topic_name,topic_type,timestamp_ns,data
-   synthetic,Int32,1797518187944449131,"data: 0
-   "
-   synthetic,Int32,1797518188944449131,"data: 1
-   "
-   synthetic,Int32,1797518189944449131,"data: 2
-   "
+   synthetic,example_interfaces/msg/Int32,1797527759777352402,{data: 0}
+   synthetic,example_interfaces/msg/Int32,1797527760777352402,{data: 1}
+   synthetic,example_interfaces/msg/Int32,1797527761777352402,{data: 2}
 
-The ``data`` column holds the message as YAML, so each value ends with a line break and a row can
-span several lines.
-The ``topic_type`` column has the message class name, ``Int32``.
+The ``topic_type`` column has the full type of the topic, and the ``data`` column holds the
+message as YAML in flow style, so each message stays on one line.
+A string field that contains a line break still spans several lines, inside quotes, as CSV allows.
+A trailing slash in the bag path, as in ``-i big_synthetic_bag/``, gives the same file name.
 
 The reader doesn't set a storage plugin, so it reads both ``sqlite3`` and ``mcap`` bags.
 It looks up the type of every topic and deserializes each message with it:
@@ -370,7 +368,12 @@ It looks up the type of every topic and deserializes each message with it:
    :caption: rosbag2csv.py
 
    def read_messages(input_bag: str):
-       reader = rosbag2_py.SequentialReader()
+       # Compressed bags need a SequentialCompressionReader, which refuses bags without compression.
+       metadata = rosbag2_py.Info().read_metadata(input_bag, '')
+       if metadata.compression_mode:
+           reader = rosbag2_py.SequentialCompressionReader()
+       else:
+           reader = rosbag2_py.SequentialReader()
        reader.open(
            rosbag2_py.StorageOptions(uri=input_bag),
            rosbag2_py.ConverterOptions('', ''),
@@ -385,8 +388,20 @@ It looks up the type of every topic and deserializes each message with it:
            topic, data, timestamp, _ = reader.read_next_ext()
            msg_type = get_message(type_map[topic])
            msg = deserialize_message(data, msg_type)
-           yield topic, msg, timestamp
+           yield topic, type_map[topic], msg, timestamp
        del reader
 
-``SequentialReader`` returns the message data as it is stored, so ``rosbag2csv`` reads bags without
-compression.
+A bag with compression, such as the one from ``compressed_bag_recorder``, needs a
+``SequentialCompressionReader``, which in turn refuses bags without compression.
+``read_messages()`` reads the bag's metadata first and picks the reader that fits:
+
+.. code-block:: bash
+
+   ros2 run rosbag2_examples_py rosbag2csv -i my_bag
+   head -3 my_bag.csv
+
+.. code-block:: text
+
+   topic_name,topic_type,timestamp_ns,data
+   chatter,std_msgs/msg/String,1797527099885674086,{data: 'Hello World: 1'}
+   chatter,std_msgs/msg/String,1797527100834829198,{data: 'Hello World: 2'}
