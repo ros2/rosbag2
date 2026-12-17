@@ -120,23 +120,26 @@ every combination of them.
    storage_id: ["mcap", "sqlite3"]
    max_cache_size: [100000, 10000000]
 
-``report_gen.py`` groups the results by storage configuration file and cache size only, so MCAP and
-SQLite runs end up in the same average.
-To see each plugin separately, group ``results.csv`` yourself.
-``summary_by_storage.py`` does it with the standard library:
-
-.. literalinclude:: examples/summary_by_storage.py
-   :language: python
-   :lines: 15-
+``report_gen.py`` shows each storage plugin, storage configuration and cache size separately:
 
 .. code-block:: console
 
-   $ python3 summary_by_storage.py /tmp/rosbag2_benchmark/end_to_end_small_producers_transport_2026-12-17_15-43-12
-   storage       cache compression   recorded
-   mcap         100000 none            99.58%
-   mcap       10000000 none            99.88%
-   sqlite3      100000 none            99.33%
-   sqlite3    10000000 none            99.85%
+   $ ros2 run rosbag2_performance_benchmarking report_gen.py -i /tmp/rosbag2_benchmark/end_to_end_small_producers_transport_2026-12-17_18-28-19
+   ...
+   Results:
+   	Repetitions: 2
+   	Max bagfile size: 0
+   	Compression: <default>
+   	Compression threads: 0
+   	Compression queue size: 1
+   	Recorded messages for different caches, storage plugins and storage config:
+   		storage: mcap, storage config: default:
+   			cache 100,000 - min: 99.75%, average: 99.89%, max: 100.00%
+   			cache 10,000,000 - min: 100.00%, average: 100.00%, max: 100.00%
+   		storage: sqlite3, storage config: default:
+   			cache 100,000 - min: 95.00%, average: 98.52%, max: 100.00%
+   			cache 10,000,000 - min: 99.65%, average: 99.86%, max: 100.00%
+   ======================== end of report ========================
 
 Use ``repeat_each`` to run each combination several times: single runs vary, as the two
 repetitions in ``results.csv`` show.
@@ -162,7 +165,7 @@ with the writer-only benchmark:
    [INFO] [launch.user]: ---------------------------
    [INFO] [launch.user]: Benchmark finished!
 
-``report_gen.py`` prints one block per compression setting, split by storage configuration:
+``report_gen.py`` prints one block per compression setting, split by storage plugin and storage configuration:
 
 .. code-block:: text
 
@@ -172,10 +175,10 @@ with the writer-only benchmark:
    	Compression: <default>
    	Compression threads: 0
    	Compression queue size: 1
-   	Recorded messages for different caches and storage config:
-   		storage config: default:
+   	Recorded messages for different caches, storage plugins and storage config:
+   		storage: sqlite3, storage config: default:
    			cache 10,000,000 - min: 100.00%, average: 100.00%, max: 100.00%
-   		storage config: storage_resilient.yaml:
+   		storage: sqlite3, storage config: storage_resilient.yaml:
    			cache 10,000,000 - min: 100.00%, average: 100.00%, max: 100.00%
    ======================== end of report ========================
    Results:
@@ -184,14 +187,14 @@ with the writer-only benchmark:
    	Compression: zstd
    	Compression threads: 0
    	Compression queue size: 1
-   	Recorded messages for different caches and storage config:
-   		storage config: default:
-   			cache 10,000,000 - min: 77.45%, average: 83.73%, max: 90.00%
-   		storage config: storage_resilient.yaml:
-   			cache 10,000,000 - min: 66.55%, average: 83.28%, max: 100.00%
+   	Recorded messages for different caches, storage plugins and storage config:
+   		storage: sqlite3, storage config: default:
+   			cache 10,000,000 - min: 63.00%, average: 76.50%, max: 90.00%
+   		storage: sqlite3, storage config: storage_resilient.yaml:
+   			cache 10,000,000 - min: 65.10%, average: 80.05%, max: 95.00%
    ======================== end of report ========================
 
-With zstd, about a sixth of the messages were lost: compressing every message with one thread and a
+With zstd, about a fifth of the messages were lost: compressing every message with one thread and a
 queue of one message is slower than the load.
 Try larger ``compression_queue_size`` and ``compression_threads`` values to see how much they help.
 Keep in mind that the generated messages are random bytes, which compress poorly, so the results

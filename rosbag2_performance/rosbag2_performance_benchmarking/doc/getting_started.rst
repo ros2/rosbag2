@@ -151,12 +151,11 @@ These are its first columns (the rest are the CPU load of each core):
 ``total_produced`` and ``total_recorded_count`` are the numbers to compare.
 The :doc:`reference` describes every column.
 
-For a summary, run ``scripts/report_gen.py`` with the benchmark directory.
-The script is not installed; run it from the rosbag2 sources:
+For a summary, run ``report_gen.py`` with the benchmark directory:
 
 .. code-block:: console
 
-   $ python3 rosbag2/rosbag2_performance/rosbag2_performance_benchmarking/scripts/report_gen.py -i /tmp/rosbag2_benchmark/writer_only_small_producers_no_transport_2026-12-17_15-42-30
+   $ ros2 run rosbag2_performance_benchmarking report_gen.py -i /tmp/rosbag2_benchmark/writer_only_small_producers_no_transport_2026-12-17_18-30-48
    ...
    Results:
    	Repetitions: 2
@@ -164,14 +163,17 @@ The script is not installed; run it from the rosbag2 sources:
    	Compression: <default>
    	Compression threads: 0
    	Compression queue size: 1
-   	Recorded messages for different caches and storage config:
-   		storage config: default:
-   			cache 100,000 - min: 80.00%, average: 95.00%, max: 100.00%
+   	Recorded messages for different caches, storage plugins and storage config:
+   		storage: mcap, storage config: default:
+   			cache 100,000 - min: 100.00%, average: 100.00%, max: 100.00%
+   			cache 10,000,000 - min: 100.00%, average: 100.00%, max: 100.00%
+   		storage: sqlite3, storage config: default:
+   			cache 100,000 - min: 95.00%, average: 98.75%, max: 100.00%
    			cache 10,000,000 - min: 100.00%, average: 100.00%, max: 100.00%
    ======================== end of report ========================
 
 It first prints the producers configuration (left out here), then the share of recorded messages
-per cache size: with a 10 MB cache nothing was lost.
+per storage plugin and cache size: with a 10 MB cache nothing was lost.
 
 Where to go next
 ----------------

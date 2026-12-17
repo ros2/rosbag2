@@ -59,14 +59,15 @@ class PostprocessStorageConfig(Postprocess):
                                                        ['ros__parameters']
                                                        ['publishers'])
 
-        # Split data for storage configs
+        # Split data for storage plugins and storage configs
         splitted_data = {}
         for data in grouped_data:
             storage_cfg_name = data[0]['storage_config']
             storage_cfg_name = storage_cfg_name if storage_cfg_name != '' else 'default'
-            if storage_cfg_name not in splitted_data.keys():
-                splitted_data.update({storage_cfg_name: []})
-            splitted_data[storage_cfg_name].append(data)
+            storage_key = (data[0]['storage_id'], storage_cfg_name)
+            if storage_key not in splitted_data.keys():
+                splitted_data.update({storage_key: []})
+            splitted_data[storage_key].append(data)
 
         cache_data_per_storage_conf = {}
 
@@ -76,7 +77,7 @@ class PostprocessStorageConfig(Postprocess):
                            compression_queue_size_selected,
                            compression_threads_selected,
                            max_bagfile_size_selected):
-            for storage_cfg_name, data in splitted_data.items():
+            for storage_key, data in splitted_data.items():
                 cache_size_pub_groups_percentage = {}
                 for pub_groups in data:
                     # Single sample contains multiple rows
@@ -114,7 +115,7 @@ class PostprocessStorageConfig(Postprocess):
                     for cache, pub_groups in cache_size_pub_groups_percentage.items()
                 }
                 cache_data_per_storage_conf.update(
-                    {storage_cfg_name: cache_recorded_percentage_stats}
+                    {storage_key: cache_recorded_percentage_stats}
                 )
 
             result = {
@@ -134,9 +135,10 @@ class PostprocessStorageConfig(Postprocess):
             )
             print('\tCompression threads: {}'.format(result['compression_threads']))
             print('\tCompression queue size: {}'.format(result['compression_queue_size']))
-            print('\tRecorded messages for different caches and storage config:')
-            for storage_cfg, caches in result['cache_data'].items():
-                print('\t\tstorage config: {}:'.format(pathlib.Path(storage_cfg).name))
+            print('\tRecorded messages for different caches, storage plugins and storage config:')
+            for (storage_id, storage_cfg), caches in result['cache_data'].items():
+                print('\t\tstorage: {}, storage config: {}:'.format(
+                    storage_id, pathlib.Path(storage_cfg).name))
                 for cache, percent_recorded in caches.items():
                     print('\t\t\tcache {:,} - min: {:.2%}, average: {:.2%}, max: {:.2%}'.format(
                         int(cache),

@@ -6,7 +6,7 @@ rosbag2_performance_benchmarking:
         bag_root_folder:      "/tmp/rosbag2_dispatch_latency"
         repeat_each:          1
         no_transport:         False
-        # Required: extract_latency.py reads recv/send timestamps back out of the bags.
+        # Keep the bags to read the receive and send timestamps of the messages afterwards.
         preserve_bags:        True
         # On an 8-core host, disjoint sets so producers cannot steal cycles from the recorder.
         producers_cpu_affinity: [0, 1, 2]

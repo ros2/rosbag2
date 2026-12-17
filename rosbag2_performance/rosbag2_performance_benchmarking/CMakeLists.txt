@@ -89,6 +89,16 @@ install(DIRECTORY
   DESTINATION share/${PROJECT_NAME}
 )
 
+install(PROGRAMS
+  scripts/report_gen.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_report_gen test/test_report_gen.py)
+endif()
+
 if(BUILD_TESTING AND ENABLE_ROSBAG2_BENCHMARK_TESTS)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
