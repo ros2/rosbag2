@@ -1,96 +1,44 @@
-# Rosbag2 writer benchmarking
+# rosbag2_performance_benchmarking
 
-The primary package to test performance of the rosbag2.
+Benchmarks for rosbag2: they measure how many messages rosbag2 records under a load described in
+YAML files, for every combination of storage plugin, cache size, compression and other settings.
 
-## How it works
+- **Writer only** (`no_transport: True`): `writer_benchmark` writes the messages straight to the
+  rosbag2 writer, without publishers or DDS.
+- **End to end** (`no_transport: False`): `benchmark_publishers` publishes the messages and
+  `ros2 bag record` records them.
 
-Use `benchmark_launch.py` launchfile to run an entire set of benchmarks.
-
-Launchfile requires two arguments:
-
-- `benchmark` - provides benchmark description (how many repetitions, cache size, database configuration etc.),
-- `producers` - provides producers description (how many publisher/producer instances, frequency, messages size etc.)
-
-Templates for these configuration files are in `config` directory of this package.
-
-To run test benchmark (with `test.yaml` and `mixed_110Mbs.yaml`):
+A benchmark needs two files, a benchmark description and a producers (load) description:
 
 ```bash
-ros2 launch rosbag2_performance_benchmarking benchmark_launch.py benchmark:=`ros2 pkg prefix rosbag2_performance_benchmarking`/share/rosbag2_performance_benchmarking/config/benchmarks/test.yaml producers:=`ros2 pkg prefix rosbag2_performance_benchmarking`/share/rosbag2_performance_benchmarking/config/producers/mixed_110Mbs.yaml
+ros2 launch rosbag2_performance_benchmarking benchmark_launch.py benchmark:=<benchmark.yaml> producers:=<producers.yaml>
 ```
 
-The summary of benchmark goes into result file described in benchmark config: `<bag_root_folder>/<BENCHMARK_NAME>/summary_result_file` where `BENCHMARK_NAME` is a name generated from config names, transport type and timestamp.
+The results go to `<bag_root_folder>/<benchmark name>/results.csv`.
+`scripts/report_gen.py -i <benchmark directory>` prints a summary.
 
-For human friendly output, a postprocess report generation tool can be used. Launch it with benchmark result directory as an `-i` argument (directory with `summary_result_file` file):
+Examples are in the `config` directory of this package.
+They are sized for powerful machines; the documentation starts with a small load that runs in a
+few seconds.
 
-```bash
-scripts/report_gen.py -i <BENCHMARK_RESULT_DIR>
-```
+## Documentation
 
-#### Binaries
+See the [package documentation](https://docs.ros.org/en/rolling/p/rosbag2_performance_benchmarking/)
+for a first benchmark, the end-to-end benchmark, how to compare storage plugins, compression,
+storage configurations and QoS, and the reference of every parameter and output file.
 
-These are used in the launch file:
+The [report on the rosbag2 performance improvements](https://github.com/ros2/rosbag2/blob/rolling/rosbag2_performance/rosbag2_performance_benchmarking/docs/rosbag2_performance_improvements.pdf)
+(2021) explains how this package was used to tune rosbag2.
 
-*  `benchmark_publishers` - runs publishers based on provided parameters. Used when `no_transport` parameter is set to `False`;
-*  `writer_benchmark` - runs storage-only benchmarking, mimicking subscription queues but using no transport whatsoever. Used when `no_transport` parameter is set to `True`.
-*  `results_writer` - based on provider parameters, write results (percentage of recorded messages) after recording. One of the parameters is the
-storage uri, which is used to read the bag metadata file.
+## Built-in benchmark tests
 
-#### Compression
-
-Note that while you can opt to select compression for benchmarking, the generated data is random so it is likely not representative for this specific case. To publish non-random data, you need to modify the ByteProducer.
-
-#### Number of publisher threads
-
-In the case of the `benchmark_publishers` binary, a pool of threads is created to run the publishers. By default,
-the number of threads is equal to the number of publishers. It is possible to change the number of threads
-using the optional `number_of_threads` parameter.
-
-## Running builtin Rosbag2 benchmark tests on CI or local setup
-
-The package contains a set of builtin tests that can be run to verify the performance of the
-Rosbag2 recorder. However, these tests are excluded from the build by default, so you need to enable
-them by setting the `ENABLE_ROSBAG2_BENCHMARK_TESTS` CMake flag to `ON` when building the package.
-To enable and run the rosbag2 benchmark tests with colcon, you need to:
-First build the package with the `ENABLE_ROSBAG2_BENCHMARK_TESTS` CMake option enabled:
+The package has a launch test that runs the shipped benchmarks and checks that at least 95% of the
+messages are recorded.
+It is not built by default:
 
 ```bash
-colcon build --packages-select rosbag2_performance_benchmarking --cmake-args -DENABLE_ROSBAG2_BENCHMARK_TESTS=1
-```
-
-Then, you can run the tests using the `colcon test` command.
-
-```bash
+colcon build --packages-select rosbag2_performance_benchmarking --cmake-args -DENABLE_ROSBAG2_BENCHMARK_TESTS=ON
 colcon test --packages-select rosbag2_performance_benchmarking
 ```
 
-This will execute the tests defined in the "rosbag2_performance_benchmarking/test/benchmark_test.py".
-
-## General knowledge: I/O benchmarking
-
-#### Background: benchmarking disk writes on your system
-
-It might be useful to first understand what limitation your disk poses to the throughput of data recording.
-Performance of bag write can't be higher over extended period of time (you can only use as much memory).
-
-**Using dd command**
-
-`dd if=/dev/zero of=/tmp/output conv=fdatasync bs=384k count=1k; rm -f /tmp/output`
-
-This method is not great for benchmarking the disk but an easy way to start since it requires no dependencies.
-This will write zeros to the /tmp/output file with block size 384k, 1000 blocks, ends when write finishes.
-Make sure to benchmark the disk which your bags will be written to (check your mount points and change “/tmp/output” to another path if needed).
-Note: this depends on parameters used and whatever else is running on your system but can give you a ballpark figure when ran several times.
-
-**Using fio**
-
-For more sophisticated & accurate benchmarks, see the `fio` command. An example for big data blocks is: `fio --name TEST --eta-newline=5s --filename=fio-tempfile.dat --rw=write --size=500m --io_size=10g --blocksize=1024k --ioengine=libaio --fsync=10000 --iodepth=32 --direct=1 --numjobs=1 --runtime=60 --group_reporting`.
-
-#### Profiling bags I/O with tools
-
-Tools that can help in I/O profiling: `sudo apt-get install iotop ioping sysstat`
-* `iotop` works similar as `top` command, but shows disk reads, writes, swaps and I/O %. Can be used at higher frequency in batch mode with specified process to deliver data that can be plotted.
-  *  Example use: `sudo iotop -h -d 0.1 -t -b -o -p <PID>` after running the bag.
-* `ioping` can be used to check latency of requests to device
-* `strace` can help determine syscalls associated with the bottleneck.
-  *  Example use: `strace -c ros2 bag record /image --max-cache-size 10 -o ./tmp`. You will see a report after finishing recording with Ctrl-C.
+The test writes to `/tmpfs/rosbag2_performance_test`, so it needs a RAM disk mounted at `/tmpfs`.

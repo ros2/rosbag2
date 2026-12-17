@@ -1,0 +1,17 @@
+rosbag2_performance_benchmarking_node:
+  ros__parameters:
+    publishers:
+      publisher_groups: ["small_frequent", "large"]
+      wait_for_subscriptions: True
+      small_frequent:
+        publishers_count: 10
+        topic_root: "small"
+        msg_size_bytes: 1000
+        msg_count_each: 200
+        rate_hz: 100
+      large:
+        publishers_count: 1
+        topic_root: "large"
+        msg_size_bytes: 1000000
+        msg_count_each: 20
+        rate_hz: 10
