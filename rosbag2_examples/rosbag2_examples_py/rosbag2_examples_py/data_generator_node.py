@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import signal
+
 from example_interfaces.msg import Int32
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -54,7 +56,13 @@ def main():
     try:
         with rclpy.init():
             dgn = DataGeneratorNode()
-            rclpy.spin(dgn)
+            try:
+                rclpy.spin(dgn)
+            finally:
+                # Close the bag, which writes metadata.yaml, before rclpy shuts down.
+                # Ignore another Ctrl+C meanwhile, so that it can't interrupt the close.
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+                dgn.writer.close()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
 

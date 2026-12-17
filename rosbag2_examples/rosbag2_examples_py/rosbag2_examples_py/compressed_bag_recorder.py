@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import signal
+
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -62,7 +64,14 @@ def main():
     try:
         with rclpy.init():
             cbr = CompressedBagRecorder()
-            rclpy.spin(cbr)
+            try:
+                rclpy.spin(cbr)
+            finally:
+                # Close the bag, which writes metadata.yaml, before rclpy shuts down.
+                # Ignore another Ctrl+C meanwhile, so that it can't interrupt the close.
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+                # SequentialCompressionWriter has no close(): deleting it closes the bag.
+                del cbr.compressed_writer
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
 
