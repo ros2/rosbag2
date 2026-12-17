@@ -799,6 +799,7 @@ recorder:
         nsec: 10000000
       include_hidden_topics: true
       ignore_leaf_topics: false
+      start_recording: true
       start_paused: false
 
     storage:
@@ -837,7 +838,13 @@ The `rosbag2_transport::Player` and `rosbag2_transport::Recorder` components, an
 
 For a full list of available parameters, you can refer to [`player`](rosbag2_transport/test/resources/player_node_params.yaml) and [`recorder`](rosbag2_transport/test/resources/recorder_node_params.yaml) configurations from the `test` folder of `rosbag2_transport`.
 
-The recorder constructors taking only node options, or a node name and node options, start recording automatically.
+The recorder starts recording automatically by default. To launch a `rosbag2::Recorder` component without opening a bag, set the startup parameter `record.start_recording` to `false`. In a Python launch file, include `{'record.start_recording': False}` in the component's `parameters` list.
+To start recording to the configured `storage.uri`, call the recorder's `~/record` service. For a component named `recorder` at the root namespace, run the following command.
+
+```sh
+ros2 service call /recorder/record rosbag2_interfaces/srv/Record '{}'
+```
+
 C++ applications that need to finish initialization before recording can use the three-argument constructor:
 
 ```cpp

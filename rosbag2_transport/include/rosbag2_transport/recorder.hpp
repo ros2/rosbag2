@@ -85,8 +85,8 @@ public:
   /// \note Used from the rosbag2::Recorder constructor which is registered with
   /// ament resource index.
   /// \details Will construct Recorder class and initialize record_options, storage_options from
-  /// node parameters. At the end will call Recorder::record() to automatically start recording in a
-  /// separate thread.
+  /// node parameters. Starts recording at the end of construction by default.
+  /// Set the read-only startup parameter record.start_recording to false to defer recording.
   /// \param node_name Name for the underlying node.
   /// \param node_options Node options which will be used during construction of the underlying
   /// node.
@@ -98,7 +98,9 @@ public:
   /// \brief Construct a recorder from node parameters with optional automatic recording.
   /// Storage and recording options are initialized from node parameters. The node options,
   /// including the parameter event publisher setting, are passed to the underlying node.
-  /// When start_recording is false, call record() to start recording after construction.
+  /// When start_recording is false, automatic recording is disabled regardless of parameter
+  /// overrides. Otherwise the record.start_recording parameter controls automatic recording.
+  /// If recording is deferred, call record() or use the ~/record service to start it.
   /// \param node_name Name for the underlying node.
   /// \param node_options Node options which will be used during construction of the underlying
   /// node.

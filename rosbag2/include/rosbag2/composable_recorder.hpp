@@ -34,8 +34,9 @@ public:
 
   /// \brief Default constructor and entry point for the composable recorder.
   /// Will construct Recorder class and initialize record_options, storage_options from node
-  /// parameters. At the end will call Recorder::record() to automatically start recording in a
-  /// separate thread.
+  /// parameters. Starts recording at the end of construction by default.
+  /// Set the read-only startup parameter record.start_recording to false to defer recording
+  /// until the ~/record service is called.
   /// \param node_name Name for the underlying node.
   /// \param node_options Node options which will be used during construction of the underlying
   /// node.

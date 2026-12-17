@@ -39,6 +39,7 @@
 
 #include "builtin_interfaces/msg/time.hpp"
 #include "keyboard_handler/keyboard_handler_base.hpp"
+#include "rcl_interfaces/msg/parameter_descriptor.hpp"
 #include "rclcpp/expand_topic_or_service_name.hpp"
 #include "rclcpp/generic_subscription.hpp"
 #include "rclcpp/logger.hpp"
@@ -2105,6 +2106,13 @@ Recorder::Recorder(
 
   RecordOptions record_options = get_record_options_from_node_params(*this);
 
+  rcl_interfaces::msg::ParameterDescriptor start_recording_descriptor;
+  start_recording_descriptor.description = "Start recording at the end of construction.";
+  start_recording_descriptor.read_only = true;
+  const bool start_on_construction = declare_parameter<bool>(
+    "record.start_recording", start_recording, start_recording_descriptor,
+    /*ignore_override=*/ !start_recording);
+
   std::shared_ptr<KeyboardHandler> keyboard_handler;
   if (!record_options.disable_keyboard_controls) {
     keyboard_handler = std::make_shared<KeyboardHandler>();
@@ -2115,7 +2123,7 @@ Recorder::Recorder(
   pimpl_ = std::make_unique<RecorderImpl>(
     this, std::move(writer), keyboard_handler,
     storage_options, record_options);
-  if (start_recording) {
+  if (start_on_construction) {
     pimpl_->record();
   }
 }
