@@ -70,8 +70,9 @@ bool Reindexer::compare_relative_file(
   std::smatch first_match;
   std::smatch second_match;
 
-  auto first_path_string = first_path.generic_string();
-  auto second_path_string = second_path.generic_string();
+  // The regexes describe file names, so match the names, not the full paths.
+  auto first_path_string = first_path.filename().generic_string();
+  auto second_path_string = second_path.filename().generic_string();
 
   // Try new format first, then old format
   auto first_regex_good = std::regex_match(first_path_string, first_match, new_format_rule);
@@ -233,6 +234,13 @@ void Reindexer::aggregate_metadata(
     ending_time = std::max(ending_time, temp_metadata.starting_time + temp_metadata.duration);
     ROSBAG2_CPP_LOG_DEBUG_STREAM("New duration: " + std::to_string(metadata_.duration.count()));
     metadata_.message_count += temp_metadata.message_count;
+
+    rosbag2_storage::FileInformation file_info;
+    file_info.path = f_.filename().generic_string();
+    file_info.starting_time = temp_metadata.starting_time;
+    file_info.duration = temp_metadata.duration;
+    file_info.message_count = temp_metadata.message_count;
+    metadata_.files.push_back(file_info);
 
     // Add the topic metadata
     for (const auto & topic : temp_metadata.topics_with_message_count) {
