@@ -238,12 +238,12 @@ messages recorded after the last ``~/resume``:
 .. code-block:: console
 
    $ ros2 bag info controlled_bag | grep -E "Files|^ +1_|Messages"
-   Files:             0_controlled_bag_2026_12_17-12_29_33.mcap
-                      1_controlled_bag_2026_12_17-12_29_40.mcap
+   Files:             0_controlled_bag_2026_12_17-12_56_36.mcap
+                      1_controlled_bag_2026_12_17-12_56_43.mcap
    Messages:          7
    $ ros2 bag info second_bag | grep -E "Files|Messages"
-   Files:             0_second_bag_2026_12_17-12_29_45.mcap
-   Messages:          4
+   Files:             0_second_bag_2026_12_17-12_56_48.mcap
+   Messages:          3
 
 ``~/split_bagfile`` and ``~/resume`` can also wait for a time instead of acting right away, and
 ``~/record`` can wait for a start time; see the :doc:`reference`.
@@ -252,16 +252,20 @@ messages recorded after the last ``~/resume``:
 
 Each time the recorder closes a file, it publishes a ``rosbag2_interfaces/msg/WriteSplitEvent`` on
 ``events/write_split``, relative to the namespace of the node, so ``/events/write_split`` here.
-For the split and the first stop above:
+For the split and the two stops above:
 
 .. code-block:: console
 
    $ ros2 topic echo /events/write_split rosbag2_interfaces/msg/WriteSplitEvent
-   closed_file: controlled_bag/0_controlled_bag_2026_12_17-12_29_33.mcap
-   opened_file: controlled_bag/1_controlled_bag_2026_12_17-12_29_40.mcap
+   closed_file: controlled_bag/0_controlled_bag_2026_12_17-12_56_36.mcap
+   opened_file: controlled_bag/1_controlled_bag_2026_12_17-12_56_43.mcap
    node_name: /rosbag2_recorder
    ---
-   closed_file: controlled_bag/1_controlled_bag_2026_12_17-12_29_40.mcap
+   closed_file: controlled_bag/1_controlled_bag_2026_12_17-12_56_43.mcap
+   opened_file: ''
+   node_name: /rosbag2_recorder
+   ---
+   closed_file: second_bag/0_second_bag_2026_12_17-12_56_48.mcap
    opened_file: ''
    node_name: /rosbag2_recorder
    ---

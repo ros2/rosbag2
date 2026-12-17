@@ -122,10 +122,16 @@ public:
   add_event_callbacks(const rosbag2_cpp::bag_events::WriterEventCallbacks & callbacks) override
   {
     if (callbacks.write_split_callback) {
+      write_split_callbacks_added_ += 1;
       callback_manager_.add_event_callback(
         callbacks.write_split_callback,
         rosbag2_cpp::bag_events::BagEvent::WRITE_SPLIT);
     }
+  }
+
+  size_t get_number_of_write_split_callbacks_added() const
+  {
+    return write_split_callbacks_added_;
   }
 
   bool has_callback_for_event(rosbag2_cpp::bag_events::BagEvent event) const override
@@ -222,6 +228,7 @@ private:
   size_t messages_per_file_ = 0;
   mutable std::mutex messages_mutex_;
   rosbag2_cpp::bag_events::EventCallbackManager callback_manager_;
+  size_t write_split_callbacks_added_ = 0;
   size_t file_number_ = 0;
   size_t max_messages_per_file_ = 0;
   std::atomic<bool> writer_close_called_{false};

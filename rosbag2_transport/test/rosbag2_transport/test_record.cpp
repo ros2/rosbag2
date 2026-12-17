@@ -257,6 +257,27 @@ TEST_F(RecordIntegrationTestFixture, stop_waits_for_topic_discovery_before_clear
   EXPECT_THAT(recorder->get_subscribed_topics(), IsEmpty());
 }
 
+TEST_F(RecordIntegrationTestFixture, event_callbacks_are_added_once_for_several_sessions)
+{
+  rosbag2_transport::RecordOptions record_options =
+  {
+    false, false, false, false, {"/event_callbacks_topic"}, {}, {}, {}, {}, {}, {}, {},
+    "rmw_format", "rmw_format", 50ms
+  };
+  auto recorder = std::make_shared<rosbag2_transport::Recorder>(
+    std::move(writer_), storage_options_, record_options);
+  auto & writer = recorder->get_writer_handle();
+  auto & mock_writer = dynamic_cast<MockSequentialWriter &>(writer.get_implementation_handle());
+
+  // The writer keeps its event callbacks when it is closed, so a new recording session must not
+  // add them again, or every event would be published once more per session.
+  for (int session = 0; session < 3; session++) {
+    recorder->record();
+    recorder->stop();
+  }
+  EXPECT_EQ(mock_writer.get_number_of_write_split_callbacks_added(), 1u);
+}
+
 TEST_F(RecordIntegrationTestFixture, can_record_again_after_stop)
 {
   auto basic_type_message = get_messages_basic_types()[0];
