@@ -44,7 +44,7 @@ is_topic_belong_to_action(const std::string & topic_name, const std::string & to
 /// \brief Check if the topic belong to the action introspection interface.
 /// \param action_interface_type Action interface type given from the
 /// get_action_interface_type(const std::string & topic_name) function call.
-/// \param topic_type
+/// \param topic_type Topic type name.
 /// \return Boolean value indicating if the topic belongs to the action introspection interface.
 ROSBAG2_CPP_PUBLIC
 bool
@@ -55,8 +55,8 @@ is_topic_belong_to_action(
 /// \param topic_name Topic name.
 /// \note Call this function after is_topic_belong_to_action() returns true
 /// \return String with short action name.
-/// \example if topic_name is "/fibonacci/_action/send_goal/_service_event" the function will
-/// return the short action name "/fibonacci"
+/// For example, if topic_name is "/fibonacci/_action/send_goal/_service_event" the function
+/// will return the short action name "/fibonacci".
 ROSBAG2_CPP_PUBLIC
 std::string
 action_interface_name_to_action_name(const std::string & topic_name);
@@ -79,7 +79,7 @@ ROSBAG2_CPP_PUBLIC
 ActionInterfaceType
 get_action_interface_type(const std::string & topic_name);
 
-/// \brief Transform the action name returned from the `action_interface_name_to_action_name(..)
+/// \brief Transform the action name returned from the `action_interface_name_to_action_name(..)`
 /// to the list of the action introspection topics.
 /// \param action_name Action name returned from the `action_interface_name_to_action_name(..)`.
 /// \return Vector of action introspection topics corresponding to the action name.
