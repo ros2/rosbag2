@@ -62,8 +62,29 @@ Each message is serialized and written with the time it was received:
            serialize_message(msg),
            self.get_clock().now().nanoseconds)
 
-The writer is closed, and ``metadata.yaml`` written, when the node is destroyed after
-:kbd:`Ctrl+C`.
+After :kbd:`Ctrl+C`, ``main()`` closes the writer, which writes ``metadata.yaml``, before rclpy
+shuts down.
+A terminal sends the interrupt to every process in the foreground, and ``ros2 run`` passes it on to
+the recorder, so a second :kbd:`Ctrl+C` can follow the first one within milliseconds.
+``main()`` ignores it while the bag is closed:
+
+.. code-block:: python
+   :caption: simple_bag_recorder.py
+
+   def main():
+       try:
+           with rclpy.init():
+               sbr = SimpleBagRecorder()
+               try:
+                   rclpy.spin(sbr)
+               finally:
+                   # Close the bag, which writes metadata.yaml, before rclpy shuts down.
+                   # Ignore another Ctrl+C meanwhile, so that it can't interrupt the close.
+                   signal.signal(signal.SIGINT, signal.SIG_IGN)
+                   sbr.writer.close()
+       except (KeyboardInterrupt, ExternalShutdownException):
+           pass
+
 The topic is stored as ``chatter``, with the name given to ``TopicMetadata``.
 
 simple_bag_reader
@@ -177,6 +198,8 @@ This bag uses the ``mcap`` storage plugin:
                serialize_message(self.data),
                self.get_clock().now().nanoseconds)
            self.data.data += 1
+
+Its ``main()`` closes the writer after :kbd:`Ctrl+C`, like ``simple_bag_recorder``.
 
 data_generator_executable
 -------------------------
@@ -323,6 +346,9 @@ created with ``CompressionOptions``:
 
    self.compressed_writer = rosbag2_py.SequentialCompressionWriter(compression_options)
    self.compressed_writer.open(storage_options, converter_options)
+
+``SequentialCompressionWriter`` has no ``close()``, so ``main()`` deletes the writer to close the bag
+after :kbd:`Ctrl+C`.
 
 With ``MESSAGE`` mode each message is compressed on its own, so the ``.db3`` file can still be
 opened, but the message data in it is zstd data.

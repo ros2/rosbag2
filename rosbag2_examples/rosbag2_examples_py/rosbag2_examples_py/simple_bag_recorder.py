@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import signal
+
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -56,7 +58,13 @@ def main():
     try:
         with rclpy.init():
             sbr = SimpleBagRecorder()
-            rclpy.spin(sbr)
+            try:
+                rclpy.spin(sbr)
+            finally:
+                # Close the bag, which writes metadata.yaml, before rclpy shuts down.
+                # Ignore another Ctrl+C meanwhile, so that it can't interrupt the close.
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+                sbr.writer.close()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
 
