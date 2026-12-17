@@ -47,6 +47,25 @@ TEST(TestQoS, serialization)
   EXPECT_EQ(actual_qos, expected_qos);
 }
 
+TEST(TestQoS, partial_profile_keeps_other_values)
+{
+  // Policies that are not in the profile keep the values of the QoS it is decoded into
+  YAML::Node node = YAML::Load(
+    "history: keep_last\n"
+    "depth: 5\n"
+    "reliability: best_effort\n");
+  rosbag2_storage::Rosbag2QoS qos = node.as<rosbag2_storage::Rosbag2QoS>();
+  rosbag2_storage::Rosbag2QoS expected;
+  expected.keep_last(5).best_effort();
+  EXPECT_EQ(qos, expected);
+
+  node = YAML::Load("durability: transient_local\n");
+  qos = node.as<rosbag2_storage::Rosbag2QoS>();
+  expected = rosbag2_storage::Rosbag2QoS{};
+  expected.transient_local();
+  EXPECT_EQ(qos, expected);
+}
+
 TEST(TestQoS, supports_version_4)
 {
   // This test shows how this data looks at the time of introduction

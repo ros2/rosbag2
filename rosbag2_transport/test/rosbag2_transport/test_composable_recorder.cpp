@@ -311,6 +311,40 @@ TEST_P(ComposableRecorderTests, recorder_inner_params_passed_as_append_override)
   EXPECT_TRUE(fs::is_directory(root_bag_path_));
 }
 
+TEST_P(ComposableRecorderTests, recorder_accepts_partial_qos_profile_overrides) {
+  rclcpp::NodeOptions opts;
+  opts.append_parameter_override(
+    "record.qos_profile_overrides_path",
+    _SRC_RESOURCES_DIR_PATH "/qos_profile_overrides_partial.yaml");
+  opts.append_parameter_override("storage.uri", root_bag_path_.generic_string());
+  opts.append_parameter_override("storage.storage_id", GetParam());
+
+  auto recorder = std::make_shared<MockComposableRecorder>(opts, "recorder_partial_qos", false);
+  // The policies that are not in the file keep the default values
+  std::unordered_map<std::string, rclcpp::QoS> expected{
+    std::pair{"/partial_topic_qos", rclcpp::QoS{rclcpp::KeepLast(5)}.best_effort()}
+  };
+  EXPECT_EQ(recorder->get_record_options().topic_qos_profile_overrides, expected);
+}
+
+TEST_P(ComposableRecorderTests, recorder_reports_unknown_qos_profile_keys) {
+  rclcpp::NodeOptions opts;
+  opts.append_parameter_override(
+    "record.qos_profile_overrides_path",
+    _SRC_RESOURCES_DIR_PATH "/qos_profile_overrides_unknown_key.yaml");
+  opts.append_parameter_override("storage.uri", root_bag_path_.generic_string());
+  opts.append_parameter_override("storage.storage_id", GetParam());
+
+  try {
+    auto recorder = std::make_shared<MockComposableRecorder>(opts, "recorder_bad_qos", false);
+    FAIL() << "Expected the recorder to reject the QoS override file";
+  } catch (const std::runtime_error & e) {
+    EXPECT_THAT(
+      e.what(),
+      HasSubstr("Unexpected key 'reliabilty' in the QoS profile of topic '/typo_topic_qos'"));
+  }
+}
+
 TEST_P(ComposableRecorderTests, recorder_can_parse_parameters_from_file) {
   // _SRC_RESOURCES_DIR_PATH defined in CMakeLists.txt
   rclcpp::NodeOptions opts;

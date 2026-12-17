@@ -169,48 +169,66 @@ Node convert<rclcpp::QoS>::encode(const rclcpp::QoS & qos, int version)
 
 bool convert<rclcpp::QoS>::decode(const Node & node, rclcpp::QoS & qos, int version)
 {
-  rmw_qos_history_policy_t history;
-  rmw_qos_reliability_policy_t reliability;
-  rmw_qos_durability_policy_t durability;
-  rmw_qos_liveliness_policy_t liveliness;
+  // Keys that are not in the node keep the value they already have in qos, so a partial profile,
+  // e.g. in a QoS override file, only changes the policies it lists.
+  const auto has = [&node](const char * key) {return static_cast<bool>(node[key]);};
 
-  // Try to auto-detect qos serialization format
-  int history_int = -1;
-  if (convert<int>::decode(node["history"], history_int) &&
-    history_int >= RMW_QOS_POLICY_HISTORY_SYSTEM_DEFAULT &&
-    history_int <= RMW_QOS_POLICY_HISTORY_UNKNOWN)
-  {
-    history = static_cast<rmw_qos_history_policy_t>(history_int);
-    version = 8;
-  } else {
-    history = node["history"].as<rmw_qos_history_policy_t>();
-    version = 9;
+  // Try to auto-detect qos serialization format: version 8 and older store the policies as
+  // integers, newer versions as strings.
+  for (const char * key : {"history", "reliability", "durability", "liveliness"}) {
+    if (has(key)) {
+      int policy_int = -1;
+      version = convert<int>::decode(node[key], policy_int) ? 8 : 9;
+      break;
+    }
   }
 
-  if (version <= 8) {
-    reliability = static_cast<rmw_qos_reliability_policy_t>(node["reliability"].as<int>());
-    durability = static_cast<rmw_qos_durability_policy_t>(node["durability"].as<int>());
-    liveliness = static_cast<rmw_qos_liveliness_policy_t>(node["liveliness"].as<int>());
-  } else {
-    reliability = node["reliability"].as<rmw_qos_reliability_policy_t>();
-    durability = node["durability"].as<rmw_qos_durability_policy_t>();
-    liveliness = node["liveliness"].as<rmw_qos_liveliness_policy_t>();
-  }
-
-  if (history == RMW_QOS_POLICY_HISTORY_KEEP_LAST) {
+  if (has("history")) {
+    rmw_qos_history_policy_t history;
+    if (version <= 8) {
+      history = static_cast<rmw_qos_history_policy_t>(node["history"].as<int>());
+    } else {
+      history = node["history"].as<rmw_qos_history_policy_t>();
+    }
+    if (history == RMW_QOS_POLICY_HISTORY_KEEP_LAST) {
+      qos.keep_last(has("depth") ? static_cast<size_t>(node["depth"].as<int>()) : qos.depth());
+    } else {
+      qos.history(history);
+    }
+  } else if (has("depth")) {
     qos.keep_last(node["depth"].as<int>());
-  } else {
-    qos.history(history);
   }
 
-  qos
-  .reliability(reliability)
-  .durability(durability)
-  .deadline(node["deadline"].as<rmw_time_t>())
-  .lifespan(node["lifespan"].as<rmw_time_t>())
-  .liveliness(liveliness)
-  .liveliness_lease_duration(node["liveliness_lease_duration"].as<rmw_time_t>())
-  .avoid_ros_namespace_conventions(node["avoid_ros_namespace_conventions"].as<bool>());
+  if (has("reliability")) {
+    qos.reliability(
+      version <= 8 ?
+      static_cast<rmw_qos_reliability_policy_t>(node["reliability"].as<int>()) :
+      node["reliability"].as<rmw_qos_reliability_policy_t>());
+  }
+  if (has("durability")) {
+    qos.durability(
+      version <= 8 ?
+      static_cast<rmw_qos_durability_policy_t>(node["durability"].as<int>()) :
+      node["durability"].as<rmw_qos_durability_policy_t>());
+  }
+  if (has("liveliness")) {
+    qos.liveliness(
+      version <= 8 ?
+      static_cast<rmw_qos_liveliness_policy_t>(node["liveliness"].as<int>()) :
+      node["liveliness"].as<rmw_qos_liveliness_policy_t>());
+  }
+  if (has("deadline")) {
+    qos.deadline(node["deadline"].as<rmw_time_t>());
+  }
+  if (has("lifespan")) {
+    qos.lifespan(node["lifespan"].as<rmw_time_t>());
+  }
+  if (has("liveliness_lease_duration")) {
+    qos.liveliness_lease_duration(node["liveliness_lease_duration"].as<rmw_time_t>());
+  }
+  if (has("avoid_ros_namespace_conventions")) {
+    qos.avoid_ros_namespace_conventions(node["avoid_ros_namespace_conventions"].as<bool>());
+  }
 
   return true;
 }
