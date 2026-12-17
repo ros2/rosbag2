@@ -70,7 +70,7 @@ benchmark has 2 x 2 x 2 = 8 runs:
    :language: yaml
 
 Run it from that directory.
-The launch file needs exactly the two arguments ``benchmark:=`` and ``producers:=``:
+The launch file needs the two arguments ``benchmark:=`` and ``producers:=``:
 
 .. code-block:: console
 

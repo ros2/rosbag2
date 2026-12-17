@@ -12,10 +12,27 @@ The launch file
 
    $ ros2 launch rosbag2_performance_benchmarking benchmark_launch.py benchmark:=<benchmark.yaml> producers:=<producers.yaml>
 
-Both arguments are required, and they must be the only arguments after the launch file name.
-Relative paths are relative to the current directory.
-They are read from the command line when the launch file is loaded, so they are not declared
-launch arguments and ``--show-args`` doesn't list them.
+Both arguments are required. Relative paths are relative to the current directory.
+They are declared launch arguments, so the launch file can also be run by path
+(``ros2 launch <path>/benchmark_launch.py ...``) and ``--show-args`` lists them:
+
+.. code-block:: console
+
+   $ ros2 launch --show-args rosbag2_performance_benchmarking benchmark_launch.py
+   Arguments (pass arguments as '<name>:=<value>'):
+
+       'benchmark':
+           Path to the benchmark description file (yaml)
+
+       'producers':
+           Path to the producers description file (yaml)
+
+A missing argument or file stops the launch before anything runs:
+
+.. code-block:: console
+
+   $ ros2 launch rosbag2_performance_benchmarking benchmark_launch.py benchmark:=writer_only.yaml
+   [ERROR] [launch]: Caught exception in launch (see debug for traceback): Included launch description missing required argument 'producers' (description: 'Path to the producers description file (yaml)'), given: [benchmark]
 
 The launch file runs every combination of the ``parameters`` lists of the benchmark file,
 ``repeat_each`` times, one after the other.

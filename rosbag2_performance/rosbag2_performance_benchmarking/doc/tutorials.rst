@@ -322,4 +322,4 @@ It is not built by default; enable it with ``ENABLE_ROSBAG2_BENCHMARK_TESTS``:
 The test configurations in ``config/benchmarks/test`` write to ``/tmpfs/rosbag2_performance_test``,
 so the machine needs a RAM disk mounted at ``/tmpfs``, and enough memory for the 100 MB/s and
 570 MB/s loads.
-The same option also enables the linters of the package.
+The linters of the package run in every build with tests (``colcon test``), without this option.
