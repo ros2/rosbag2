@@ -25,7 +25,7 @@ The examples
    * - ``simple_bag_recorder``
      - Subscribes to ``/chatter`` and writes each message to ``my_bag``.
    * - ``simple_bag_reader``
-     - Reads a bag and publishes its ``chatter`` messages on ``/chatter``.
+     - Reads a bag and publishes its ``/chatter`` messages on ``/chatter``.
    * - ``data_generator_node``
      - A node that writes a counter to ``timed_synthetic_bag`` once a second.
    * - ``data_generator_executable``
@@ -57,7 +57,7 @@ In a first terminal, start the recorder:
 
 .. code-block:: text
 
-   [INFO] [1797518152.953928944] [rosbag2_storage]: Opened database 'my_bag/0_my_bag_2026_12_17-15_35_52.db3' for READ_WRITE.
+   [INFO] [1797527655.993628457] [rosbag2_storage]: Opened database 'my_bag/0_my_bag_2026_12_17-18_14_15.db3' for READ_WRITE.
 
 In a second terminal, start the talker:
 
@@ -67,11 +67,11 @@ In a second terminal, start the talker:
 
 .. code-block:: text
 
-   [INFO] [1797518155.969283260] [talker]: Publishing: "Hello World: 0"
-   [INFO] [1797518156.963451222] [talker]: Publishing: "Hello World: 1"
-   [INFO] [1797518157.963277224] [talker]: Publishing: "Hello World: 2"
-   [INFO] [1797518158.963275281] [talker]: Publishing: "Hello World: 3"
-   [INFO] [1797518159.963255778] [talker]: Publishing: "Hello World: 4"
+   [INFO] [1797527658.942879134] [talker]: Publishing: "Hello World: 0"
+   [INFO] [1797527659.938316495] [talker]: Publishing: "Hello World: 1"
+   [INFO] [1797527660.938290178] [talker]: Publishing: "Hello World: 2"
+   [INFO] [1797527661.938190857] [talker]: Publishing: "Hello World: 3"
+   [INFO] [1797527662.938370954] [talker]: Publishing: "Hello World: 4"
 
 After a few messages, stop the talker with :kbd:`Ctrl+C`, and then the recorder.
 The recorder writes ``metadata.yaml`` when it closes the bag, so ``ros2 bag info`` can read it:
@@ -82,15 +82,15 @@ The recorder writes ``metadata.yaml`` when it closes the bag, so ``ros2 bag info
 
 .. code-block:: text
 
-   Files:             0_my_bag_2026_12_17-15_35_52.db3
+   Files:             0_my_bag_2026_12_17-18_14_15.db3
    Bag size:          28.8 KiB
    Storage id:        sqlite3
    ROS Distro:        rolling
-   Duration:          3.993669999s
-   Start:             Dec 17 2026 15:35:55.969875552 (1797518155.969875552)
-   End:               Dec 17 2026 15:35:59.963545551 (1797518159.963545551)
+   Duration:          3.995365518s
+   Start:             Dec 17 2026 18:14:18.943379553 (1797527658.943379553)
+   End:               Dec 17 2026 18:14:22.938745071 (1797527662.938745071)
    Messages:          5
-   Topic information: Topic: chatter | Type: std_msgs/msg/String | Count: 5 | Serialization Format: cdr
+   Topic information: Topic: /chatter | Type: std_msgs/msg/String | Count: 5 | Serialization Format: cdr
    Services:          0
    Service information:
    Actions:           0
@@ -101,7 +101,7 @@ The bag uses the ``sqlite3`` storage plugin, because the recorder asks for it.
 Read the bag back
 -----------------
 
-``simple_bag_reader`` opens the bag given as its argument and publishes one ``chatter`` message
+``simple_bag_reader`` opens the bag given as its argument and publishes one ``/chatter`` message
 every 100 ms.
 
 In a first terminal, print what arrives on ``/chatter``:
@@ -118,17 +118,20 @@ In a second terminal, from the directory with ``my_bag``, start the reader:
 
 .. code-block:: text
 
-   [INFO] [1797518169.672631018] [rosbag2_storage]: Opened database 'my_bag/0_my_bag_2026_12_17-15_35_52.db3' for READ_ONLY.
-   [INFO] [1797518169.778548780] [simple_bag_reader]: Publish serialized data to chatter
-   [INFO] [1797518169.874470488] [simple_bag_reader]: Publish serialized data to chatter
-   [INFO] [1797518169.974332038] [simple_bag_reader]: Publish serialized data to chatter
-   [INFO] [1797518170.074577837] [simple_bag_reader]: Publish serialized data to chatter
-   [INFO] [1797518170.174475938] [simple_bag_reader]: Publish serialized data to chatter
+   [INFO] [1797527667.407215354] [rosbag2_storage]: Opened database 'my_bag/0_my_bag_2026_12_17-18_14_15.db3' for READ_ONLY.
+   [INFO] [1797527667.520226764] [simple_bag_reader]: Publish serialized data to /chatter
+   [INFO] [1797527667.616032521] [simple_bag_reader]: Publish serialized data to /chatter
+   [INFO] [1797527667.715532539] [simple_bag_reader]: Publish serialized data to /chatter
+   [INFO] [1797527667.815668916] [simple_bag_reader]: Publish serialized data to /chatter
+   [INFO] [1797527667.915592404] [simple_bag_reader]: Publish serialized data to /chatter
+   [INFO] [1797527668.015471063] [simple_bag_reader]: No more messages, stopping.
 
 The first terminal shows the messages:
 
 .. code-block:: text
 
+   data: 'Hello World: 0'
+   ---
    data: 'Hello World: 1'
    ---
    data: 'Hello World: 2'
@@ -138,9 +141,9 @@ The first terminal shows the messages:
    data: 'Hello World: 4'
    ---
 
-The reader publishes the first message 100 ms after it starts, before ``ros2 topic echo`` has
-discovered it, so the first message is usually not shown.
-When the reader has published every message it keeps running; stop it with :kbd:`Ctrl+C`.
+The reader publishes its first message 100 ms after it starts, so if ``ros2 topic echo`` hasn't
+discovered it yet, the first message can be missed.
+When the reader has published every message it stops by itself.
 
 Use an example in your own package
 ----------------------------------

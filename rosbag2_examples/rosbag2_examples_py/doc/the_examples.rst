@@ -39,7 +39,7 @@ before it subscribes:
 
        topic_info = rosbag2_py.TopicMetadata(
            id=0,
-           name='chatter',
+           name='/chatter',
            type='std_msgs/msg/String',
            serialization_format='cdr')
        self.writer.create_topic(topic_info)
@@ -58,19 +58,20 @@ Each message is serialized and written with the time it was received:
 
    def topic_callback(self, msg):
        self.writer.write(
-           'chatter',
+           '/chatter',
            serialize_message(msg),
            self.get_clock().now().nanoseconds)
 
 The writer is closed, and ``metadata.yaml`` written, when the node is destroyed after
 :kbd:`Ctrl+C`.
-The topic is stored as ``chatter``, with the name given to ``TopicMetadata``.
+The topic is stored as ``/chatter``, the name given to ``TopicMetadata``, the same name that
+``ros2 bag record`` uses.
 
 simple_bag_reader
 -----------------
 
-A node that opens the bag given on the command line and publishes the ``chatter`` messages from it
-on ``/chatter``, one every 100 ms.
+A node that opens the bag given on the command line and publishes the ``/chatter`` messages from it
+on ``/chatter``, one every 100 ms, and stops after the last one.
 :doc:`getting_started` runs it on the bag written by ``simple_bag_recorder``.
 
 .. code-block:: python
@@ -81,33 +82,79 @@ on ``/chatter``, one every 100 ms.
        def __init__(self, bag_filename):
            super().__init__('simple_bag_reader')
            self.reader = rosbag2_py.SequentialReader()
+           # An empty storage_id lets rosbag2 detect the storage plugin (sqlite3 or mcap).
            storage_options = rosbag2_py.StorageOptions(
                uri=bag_filename,
-               storage_id='sqlite3')
+               storage_id='')
            converter_options = rosbag2_py.ConverterOptions('', '')
            self.reader.open(storage_options, converter_options)
 
-           self.publisher = self.create_publisher(String, 'chatter', 10)
+           topic_types = {t.name: t.type for t in self.reader.get_all_topics_and_types()}
+           if '/chatter' not in topic_types:
+               raise RuntimeError(f"The bag '{bag_filename}' has no /chatter topic")
+           msg_type = get_message(topic_types['/chatter'])
+
+           self.publisher = self.create_publisher(msg_type, '/chatter', 10)
            self.timer = self.create_timer(0.1, self.timer_callback)
+           self.done = Future()
 
        def timer_callback(self):
            while self.reader.has_next():
                msg = self.reader.read_next_ext()
-               if msg[0] != 'chatter':
+               if msg[0] != '/chatter':
                    continue
                self.publisher.publish(msg[1])
                self.get_logger().info('Publish serialized data to ' + msg[0])
-               break
+               return
+           self.get_logger().info('No more messages, stopping.')
+           self.timer.cancel()
+           self.done.set_result(True)
+
+The reader leaves ``storage_id`` empty, so ``rosbag2_py`` detects the storage plugin from the bag:
+it reads ``sqlite3`` bags, such as the ones from ``simple_bag_recorder``, and ``mcap`` bags, such
+as the ones from ``ros2 bag record``.
+
+The publisher uses the type that the bag stores for ``/chatter``, found with
+``get_all_topics_and_types()``.
+For a bag recorded with ``ros2 bag record`` from the ``demo_nodes_py`` talker that type is
+``example_interfaces/msg/String``, so echo it with that type:
+
+.. code-block:: bash
+
+   ros2 topic echo /chatter example_interfaces/msg/String
 
 ``read_next_ext()`` returns the topic name, the serialized message and its timestamps.
 The serialized message is published as it is, without deserializing it: ``Publisher.publish()``
 accepts the serialized bytes.
-Messages of other topics are skipped, so with ``big_synthetic_bag`` the reader publishes nothing.
+Messages of other topics are skipped.
+When the bag has no more messages, the timer is cancelled and the ``done`` future completes, which
+ends ``spin_until_future_complete()`` in ``main()``:
 
-The reader opens the bag with the ``sqlite3`` storage plugin, so it reads the bags from
-``simple_bag_recorder``, ``compressed_bag_recorder`` and ``data_generator_executable``.
-To read MCAP bags, such as the ones from ``ros2 bag record`` or ``data_generator_node``, leave
-``storage_id`` empty: ``rosbag2_py`` then detects the storage plugin from the bag.
+.. code-block:: python
+   :caption: simple_bag_reader.py
+
+   def main():
+       args = remove_ros_args(sys.argv)
+       if len(args) != 2:
+           print('usage: simple_bag_reader <bag>', file=sys.stderr)
+           return 2
+       try:
+           with rclpy.init():
+               sbr = SimpleBagReader(args[1])
+               rclpy.spin_until_future_complete(sbr, sbr.done)
+       except (KeyboardInterrupt, ExternalShutdownException):
+           pass
+       except RuntimeError as e:
+           print(e, file=sys.stderr)
+           return 1
+
+Without an argument the reader prints ``usage: simple_bag_reader <bag>``.
+For a bag that doesn't exist, or has no ``/chatter`` topic, it prints the error and exits with
+code 1, for example:
+
+.. code-block:: text
+
+   The bag 'big_synthetic_bag' has no /chatter topic
 
 data_generator_node
 -------------------
