@@ -115,7 +115,19 @@ It writes the rest of the messages and closes the bag:
 
 The recorder needs at least one topic selection parameter, such as ``record.topics``,
 ``record.all_topics`` or ``record.regex``.
-Without one, it opens the bag but doesn't subscribe to anything.
+Without one, it doesn't start:
+
+.. code-block:: text
+
+   terminate called after throwing an instance of 'std::invalid_argument'
+     what():  Nothing to record: set at least one of the record.all_topics, record.all_services, record.all_actions, record.topics, record.topic_types, record.services, record.actions or record.regex parameters.
+
+A ``record.*`` or ``storage.*`` parameter that the recorder doesn't know, for example a typo,
+is ignored with a warning:
+
+.. code-block:: text
+
+   [WARN] [...] [rosbag2_recorder]: Ignoring unknown parameter 'record.all'.
 
 Play with the player executable
 -------------------------------

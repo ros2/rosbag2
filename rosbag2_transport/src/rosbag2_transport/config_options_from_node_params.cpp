@@ -522,4 +522,29 @@ get_storage_options_from_node_params(rclcpp::Node & node)
   return storage_options;
 }
 
+bool has_record_selection(const RecordOptions & record_options)
+{
+  return record_options.all_topics || record_options.all_services ||
+         record_options.all_actions || !record_options.topics.empty() ||
+         !record_options.topic_types.empty() || !record_options.services.empty() ||
+         !record_options.actions.empty() || !record_options.regex.empty() ||
+         !record_options.static_topics_uri.empty();
+}
+
+void warn_about_undeclared_parameters(
+  rclcpp::Node & node, const std::vector<std::string> & prefixes)
+{
+  const auto & overrides = node.get_node_parameters_interface()->get_parameter_overrides();
+  for (const auto & [name, value] : overrides) {
+    (void)value;
+    for (const auto & prefix : prefixes) {
+      if (name.rfind(prefix, 0) == 0 && !node.has_parameter(name)) {
+        RCLCPP_WARN(
+          node.get_logger(), "Ignoring unknown parameter '%s'.", name.c_str());
+        break;
+      }
+    }
+  }
+}
+
 }  // namespace rosbag2_transport

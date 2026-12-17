@@ -2104,6 +2104,13 @@ Recorder::Recorder(
   rosbag2_storage::StorageOptions storage_options = get_storage_options_from_node_params(*this);
 
   RecordOptions record_options = get_record_options_from_node_params(*this);
+  warn_about_undeclared_parameters(*this, {"record.", "storage."});
+  if (!has_record_selection(record_options)) {
+    throw std::invalid_argument(
+            "Nothing to record: set at least one of the record.all_topics, "
+            "record.all_services, record.all_actions, record.topics, record.topic_types, "
+            "record.services, record.actions or record.regex parameters.");
+  }
 
   std::shared_ptr<KeyboardHandler> keyboard_handler;
   if (!record_options.disable_keyboard_controls) {

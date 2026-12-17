@@ -19,6 +19,9 @@ The components are in the ``librosbag2_nodes`` library and registered with ``rcl
 Both take all their settings from node parameters (``storage.*``, ``record.*`` and
 ``play.*``), and offer services to control them, such as ``~/pause``, ``~/resume`` and
 ``~/stop``.
+The recorder throws ``std::invalid_argument`` when it's created if no parameter selects
+anything to record.
+Unknown ``storage.*``, ``record.*`` and ``play.*`` parameters are ignored with a warning.
 Both are documented in
 `rosbag2_transport <https://docs.ros.org/en/rolling/p/rosbag2_transport/>`_.
 
