@@ -15,8 +15,8 @@ setup(
     zip_safe=True,
     maintainer='geoff',
     maintainer_email='gbiggs@killbots.net',
-    description='TODO: Package description',
-    license='TODO: License declaration',
+    description='rosbag2 Python API tutorials and examples',
+    license='Apache-2.0',
     extras_require={
         'test': [
             'pytest',

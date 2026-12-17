@@ -3,7 +3,7 @@
 <package format="3">
   <name>rosbag2_examples_py</name>
   <version>0.36.0</version>
-  <description>Python bag writing tutorial</description>
+  <description>rosbag2 Python API tutorials and examples</description>
   <maintainer email="gbiggs@killbots.net">geoff</maintainer>
   <license>Apache-2.0</license>
 
@@ -17,6 +17,8 @@
   <depend>rosbag2_py</depend>
   <depend>std_msgs</depend>
 
+  <exec_depend>rosbag2_compression_zstd</exec_depend>
+  <exec_depend>rosbag2_storage_default_plugins</exec_depend>
   <exec_depend>rosidl_runtime_py</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
