@@ -512,6 +512,10 @@ class RecordVerb(VerbExtension):
 
         recorder = Recorder(storage_options, record_options, args.log_level, args.node_name)
 
+        # Handle Ctrl+C like SIGTERM, so that a second one (for example from both the terminal
+        # and ros2 launch) doesn't interrupt the cleanup, which finishes writing the bag, and
+        # doesn't change the exit code.
+        previous_sigint_handler = signal.signal(signal.SIGINT, signal_handler)
         signal.signal(signal.SIGTERM, signal_handler)
         if hasattr(signal, 'SIGBREAK'):
             # Windows: Ctrl-Break is the only console event another process can
@@ -529,6 +533,12 @@ class RecordVerb(VerbExtension):
         finally:
             recorder.stop()
             recorder.stop_spin()
+            if termination_requested.is_set():
+                # A stop was requested: ignore further Ctrl+C until the process exits, also
+                # while Python shuts down, when Python handlers are no longer called.
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+            else:
+                signal.signal(signal.SIGINT, previous_sigint_handler)
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
             if hasattr(signal, 'SIGBREAK'):
                 signal.signal(signal.SIGBREAK, signal.SIG_DFL)
