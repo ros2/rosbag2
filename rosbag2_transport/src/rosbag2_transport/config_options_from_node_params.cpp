@@ -43,6 +43,20 @@ namespace rosbag2_transport
 
 namespace param_utils
 {
+/// Declare the {play,record}.node_prefix parameter. It was never used, and is only kept so that
+/// existing parameter files still load. Warn when it is set.
+std::string declare_deprecated_node_prefix(rclcpp::Node & node, const std::string & name)
+{
+  rcl_interfaces::msg::ParameterDescriptor d{};
+  d.description = "Deprecated: not used, will be removed.";
+  const auto value = node.declare_parameter<std::string>(name, "", d);
+  if (!value.empty()) {
+    RCLCPP_WARN(
+      node.get_logger(), "The %s parameter is deprecated and has no effect.", name.c_str());
+  }
+  return value;
+}
+
 rcl_interfaces::msg::ParameterDescriptor int_param_description(
   std::string description, int64_t min,
   int64_t max)
@@ -148,7 +162,7 @@ PlayOptions get_play_options_from_node_params(rclcpp::Node & node)
   play_options.read_ahead_queue_size = param_utils::declare_integer_node_params<size_t>(
     node, "play.read_ahead_queue_size", 1, std::numeric_limits<int64_t>::max(), 1000);
 
-  play_options.node_prefix = node.declare_parameter<std::string>("play.node_prefix", "");
+  play_options.node_prefix = param_utils::declare_deprecated_node_prefix(node, "play.node_prefix");
 
   auto desc_rate = param_utils::float_param_description(
     "Playback rate (hz)",
@@ -354,7 +368,8 @@ RecordOptions get_record_options_from_node_params(rclcpp::Node & node)
 
   record_options.regex = node.declare_parameter<std::string>("record.regex", "");
   record_options.exclude_regex = node.declare_parameter<std::string>("record.exclude_regex", "");
-  record_options.node_prefix = node.declare_parameter<std::string>("record.node_prefix", "");
+  record_options.node_prefix =
+    param_utils::declare_deprecated_node_prefix(node, "record.node_prefix");
   record_options.compression_mode = node.declare_parameter<std::string>(
     "record.compression_mode",
     "");
@@ -371,6 +386,9 @@ RecordOptions get_record_options_from_node_params(rclcpp::Node & node)
   record_options.compression_threads_priority = param_utils::declare_integer_node_params<int32_t>(
     node, "record.compression_threads_priority", std::numeric_limits<int32_t>::min(),
     std::numeric_limits<int32_t>::max(), record_options.compression_threads_priority);
+
+  record_options.static_topics_uri =
+    node.declare_parameter<std::string>("record.static_topics_uri", "");
 
   std::string qos_profile_overrides_path =
     node.declare_parameter<std::string>("record.qos_profile_overrides_path", "");

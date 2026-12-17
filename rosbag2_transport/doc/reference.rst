@@ -124,6 +124,10 @@ Lists of names are given as YAML lists, for example ``-p record.topics:="['/a', 
 ``record.exclude_regex`` (default: ``""``)
    Do not record what matches this regular expression.
 
+``record.static_topics_uri`` (default: ``""``)
+   YAML file with topics and their types, to record without discovering them.
+   Same format as ``--static-topics-path`` of ``ros2 bag record``.
+
 ``record.include_hidden_topics`` (default: ``false``)
    Also record hidden topics (a part of the name starts with ``_``).
 
@@ -140,7 +144,7 @@ Lists of names are given as YAML lists, for example ``-p record.topics:="['/a', 
    How often to look for new topics.
 
 ``record.node_prefix`` (default: ``""``)
-   Not used.
+   Deprecated and not used. Setting it logs a warning.
 
 ``record.input_serialization_format`` (default: ``"cdr"``)
    Serialization format of the received messages.
@@ -249,7 +253,7 @@ They fill a ``rosbag2_transport::PlayOptions``.
    Number of messages read ahead from the bag.
 
 ``play.node_prefix`` (default: ``""``)
-   Not used.
+   Deprecated and not used. Setting it logs a warning.
 
 ``play.wait_acked_timeout`` (default: -1 ns)
    Wait this long for each message to be acknowledged. Negative: do not wait.

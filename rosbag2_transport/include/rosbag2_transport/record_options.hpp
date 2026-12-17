@@ -49,6 +49,7 @@ public:
   std::chrono::milliseconds topic_polling_interval{100};
   std::string regex = "";
   std::string exclude_regex = "";
+  /// \brief Deprecated: not used.
   std::string node_prefix = "";
   /// \brief Compression mode. Valid values are "file", "message" or "" (no compression).
   /// \note To use compression mode "message", the underlying storage must support this parameter.
