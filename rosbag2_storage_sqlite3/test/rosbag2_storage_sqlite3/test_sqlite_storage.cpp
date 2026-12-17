@@ -565,6 +565,43 @@ TEST_F(StorageTestFixture, throws_on_invalid_pragma_in_config_file) {
     std::runtime_error);
 }
 
+TEST_F(StorageTestFixture, invalid_pragma_error_names_the_pragma) {
+  const auto invalid_yaml = "write:\n  pragmas: [\"journal_mod = WAL\"]\n";
+  const auto writable_storage = std::make_unique<rosbag2_storage_plugins::SqliteStorage>();
+
+  try {
+    writable_storage->open(
+      make_storage_options_with_config(invalid_yaml, kPluginID),
+      rosbag2_storage::storage_interfaces::IOFlag::READ_WRITE);
+    FAIL() << "open() didn't throw on an unknown pragma";
+  } catch (const std::runtime_error & e) {
+    EXPECT_THAT(e.what(), HasSubstr("Unknown SQLite pragma 'journal_mod'"));
+  }
+}
+
+TEST_F(StorageTestFixture, config_file_without_section_for_the_mode_has_no_pragmas) {
+  // Only settings for reading: writing uses the defaults.
+  {
+    const auto read_only_yaml = "read:\n  pragmas: [\"cache_size = 1337\"]\n";
+    const auto writable_storage = std::make_unique<rosbag2_storage_plugins::SqliteStorage>();
+    ASSERT_NO_THROW(
+      writable_storage->open(
+        make_storage_options_with_config(read_only_yaml, kPluginID),
+        rosbag2_storage::storage_interfaces::IOFlag::READ_WRITE));
+    EXPECT_EQ(writable_storage->get_storage_setting("journal_mode"), "memory");
+    EXPECT_NE(writable_storage->get_storage_setting("cache_size"), "1337");
+  }
+  // A section without a list of pragmas.
+  {
+    const auto empty_section_yaml = "write:\n  {}\n";
+    const auto writable_storage = std::make_unique<rosbag2_storage_plugins::SqliteStorage>();
+    auto options = make_storage_options_with_config(empty_section_yaml, kPluginID);
+    options.uri += "_empty_section";
+    EXPECT_NO_THROW(
+      writable_storage->open(options, rosbag2_storage::storage_interfaces::IOFlag::READ_WRITE));
+  }
+}
+
 TEST_F(StorageTestFixture, does_not_throw_on_message_too_big) {
   // Check that storage does not throw when a message is too large to be stored.
 
