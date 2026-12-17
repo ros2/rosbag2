@@ -1,0 +1,15 @@
+type: 'rosdoc2 config'
+version: 1
+
+---
+
+settings:
+    generate_package_index: true
+    always_run_doxygen: false
+    always_run_sphinx_apidoc: false
+
+builders:
+    - sphinx: {
+        name: 'rosbag2_examples_cpp',
+        output_dir: ''
+    }
