@@ -275,6 +275,41 @@ TEST_F(SequentialWriterTest, create_topic_does_not_throw_if_writer_not_open) {
   EXPECT_NO_THROW(writer_->create_topic(topic_metadata));
 }
 
+TEST_F(SequentialWriterTest, create_topic_with_another_type_throws) {
+  auto sequential_writer = std::make_unique<rosbag2_cpp::writers::SequentialWriter>(
+    std::move(storage_factory_), converter_factory_, std::move(metadata_io_));
+  writer_ = std::make_unique<rosbag2_cpp::Writer>(std::move(sequential_writer));
+
+  rosbag2_storage::TopicMetadata int_topic{0u, "/x", "std_msgs/msg/Int32", "cdr", {}, ""};
+  rosbag2_storage::TopicMetadata string_topic{0u, "/x", "std_msgs/msg/String", "cdr", {}, ""};
+  rosbag2_storage::MessageDefinition definition{"std_msgs/msg/String", "", "", ""};
+
+  writer_->create_topic(int_topic);
+  // Creating it again with the same type is fine.
+  EXPECT_NO_THROW(writer_->create_topic(int_topic));
+  EXPECT_THROW(writer_->create_topic(string_topic), std::invalid_argument);
+  EXPECT_THROW(writer_->create_topic(string_topic, definition), std::invalid_argument);
+}
+
+TEST_F(SequentialWriterTest, write_with_another_type_throws) {
+  auto sequential_writer = std::make_unique<rosbag2_cpp::writers::SequentialWriter>(
+    std::move(storage_factory_), converter_factory_, std::move(metadata_io_));
+  writer_ = std::make_unique<rosbag2_cpp::Writer>(std::move(sequential_writer));
+  writer_->open(storage_options_);
+
+  auto message = std::make_shared<rclcpp::SerializedMessage>();
+  writer_->write(message, "/x", "std_msgs/msg/Int32", rclcpp::Time(1));
+  try {
+    writer_->write(message, "/x", "std_msgs/msg/String", rclcpp::Time(2));
+    FAIL() << "writing another type to /x didn't throw";
+  } catch (const std::invalid_argument & e) {
+    EXPECT_STREQ(
+      e.what(),
+      "Topic '/x' already exists in the bag with type 'std_msgs/msg/Int32', "
+      "it can't be written with type 'std_msgs/msg/String'");
+  }
+}
+
 TEST_F(SequentialWriterTest, remove_topic_does_not_throw_if_writer_not_open) {
   auto sequential_writer = std::make_unique<rosbag2_cpp::writers::SequentialWriter>(
     std::move(storage_factory_), converter_factory_, std::move(metadata_io_));

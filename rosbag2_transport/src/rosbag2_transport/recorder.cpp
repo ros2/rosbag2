@@ -222,6 +222,7 @@ public:
 
   /// Public members for access by wrapper
   std::unordered_set<std::string> topics_warned_about_incompatibility_;
+  std::unordered_set<std::string> topics_warned_about_type_change_;
   std::shared_ptr<rosbag2_cpp::Writer> writer_;
   rosbag2_storage::StorageOptions storage_options_;
   rosbag2_transport::RecordOptions record_options_;
@@ -1796,11 +1797,22 @@ void RecorderImpl::subscribe_topic(const rosbag2_storage::TopicMetadata & topic)
   // Need to create topic in writer before we are trying to create subscription. Since in
   // callback for subscription we are calling writer_->write(bag_message); and it could happened
   // that callback called before we reached out the line: writer_->create_topic(topic)
-  if (record_options_.repeat_transient_local_messages.count(topic.name) > 0) {
-    writer_->create_transient_local_topic(
-      topic, record_options_.repeat_transient_local_messages.at(topic.name));
-  } else {
-    writer_->create_topic(topic);
+  try {
+    if (record_options_.repeat_transient_local_messages.count(topic.name) > 0) {
+      writer_->create_transient_local_topic(
+        topic, record_options_.repeat_transient_local_messages.at(topic.name));
+    } else {
+      writer_->create_topic(topic);
+    }
+  } catch (const std::invalid_argument & e) {
+    // The topic was recorded with another type earlier, for example in a previous ~/record
+    // session. Writing the new type under the old one would make the messages unreadable.
+    // Discovery retries the topic on every poll, so report it once.
+    if (topics_warned_about_type_change_.insert(topic.name).second) {
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Not recording topic '" << topic.name << "': " <<
+        e.what());
+    }
+    return;
   }
 
   rosbag2_storage::Rosbag2QoS subscription_qos{subscription_qos_for_topic(topic.name)};
