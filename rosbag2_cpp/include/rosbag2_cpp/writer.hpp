@@ -77,7 +77,7 @@ public:
    * For specifications, please see \sa open, which let's you specify
    * more storage and converter options.
    *
-   * \param storage_uri URI of the storage to open.
+   * \param uri URI of the storage to open.
    **/
   void open(const std::string & uri);
 
@@ -203,8 +203,8 @@ public:
    * \param message rclcpp::SerializedMessage The serialized message to be written to the bagfile
    * \param topic_name the string of the topic this messages belongs to
    * \param type_name the string of the type associated with this message
-   * \param recv_time The time stamp when the message was received
-   * \param send_time The time stamp when the message was send
+   * \param recv_timestamp The time stamp when the message was received
+   * \param send_timestamp The time stamp when the message was sent
    * \param sequence_number An optional sequence number of the message. If non-zero,
    * sequence numbers should be unique per channel (per topic and per publisher) and increasing
    * over time.
@@ -222,9 +222,8 @@ public:
    * Write a non-serialized message to a bagfile.
    * The topic will be created if it has not been created already.
    *
-   * \param message MessageT The serialized message to be written to the bagfile
+   * \param message MessageT The message to be serialized and written to the bagfile
    * \param topic_name the string of the topic this messages belongs to
-   * \param type_name the string of the type associated with this message
    * \param time The time stamp of the message
    * \param sequence_number An optional sequence number of the message. If non-zero,
    * sequence numbers should be unique per channel (per topic and per publisher) and increasing

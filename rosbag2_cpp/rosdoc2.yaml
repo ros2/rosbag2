@@ -1,0 +1,30 @@
+type: 'rosdoc2 config'
+version: 1
+
+---
+
+settings:
+    generate_package_index: true
+    always_run_doxygen: false
+    always_run_sphinx_apidoc: false
+
+builders:
+    - doxygen: {
+        name: 'rosbag2_cpp Public C/C++ API',
+        output_dir: 'generated/doxygen',
+        extra_doxyfile_statements: [
+            # Expand the visibility and thread safety macros, which otherwise break the
+            # declarations in the API pages.
+            'PREDEFINED = ROSBAG2_CPP_PUBLIC= ROSBAG2_CPP_LOCAL= ROSBAG2_CPP_PUBLIC_TYPE= "RCPPUTILS_TSA_ACQUIRE(x)=" "RCPPUTILS_TSA_RELEASE(x)=" "RCPPUTILS_TSA_GUARDED_BY(x)=" "RCPPUTILS_TSA_REQUIRES(x)="',
+            # Show "typedef struct X {...} X" once, as a struct.
+            'TYPEDEF_HIDES_STRUCT = YES',
+            # Internal file name pattern; its raw string literal can't be parsed by Sphinx.
+            'EXCLUDE_SYMBOLS = TIMESTAMP_PATTERN',
+            'WARN_IF_UNDOCUMENTED = NO'
+        ]
+    }
+    - sphinx: {
+        name: 'rosbag2_cpp',
+        doxygen_xml_directory: 'generated/doxygen/xml',
+        output_dir: ''
+    }
