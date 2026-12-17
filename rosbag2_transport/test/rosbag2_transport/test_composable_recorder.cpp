@@ -15,6 +15,8 @@
 #include <gmock/gmock.h>
 
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -37,6 +39,7 @@
 #include "rclcpp/parameter_value.hpp"
 #include "rclcpp/qos.hpp"
 #include "rclcpp/utilities.hpp"
+#include "rcutils/logging.h"
 #include "rosbag2_cpp/reader.hpp"
 #include "rosbag2_cpp/writers/sequential_writer.hpp"
 #include "rosbag2_storage/metadata_io.hpp"
@@ -163,14 +166,18 @@ public:
     return test_name;
   }
 
-  rclcpp::NodeOptions recorder_node_options() const
+  rclcpp::NodeOptions recorder_node_options(bool select_topics = true) const
   {
-    return rclcpp::NodeOptions()
-           .use_global_arguments(false)
-           .append_parameter_override("storage.uri", root_bag_path_.generic_string())
-           .append_parameter_override("storage.storage_id", GetParam())
-           .append_parameter_override("record.disable_keyboard_controls", true)
-           .append_parameter_override("record.is_discovery_disabled", true);
+    auto options = rclcpp::NodeOptions()
+      .use_global_arguments(false)
+      .append_parameter_override("storage.uri", root_bag_path_.generic_string())
+      .append_parameter_override("storage.storage_id", GetParam())
+      .append_parameter_override("record.disable_keyboard_controls", true)
+      .append_parameter_override("record.is_discovery_disabled", true);
+    if (select_topics) {
+      options.append_parameter_override("record.all_topics", true);
+    }
+    return options;
   }
 
   fs::path root_bag_path_;
@@ -299,6 +306,7 @@ TEST_P(ComposableRecorderTests, recorder_inner_params_passed_as_append_override)
   std::vector<rclcpp::Parameter> parameters;
   parameters.emplace_back(MockComposableRecorder::demo_attribute_name_, true);
   parameters.emplace_back("storage.uri", rclcpp::ParameterValue(root_bag_path_.generic_string()));
+  parameters.emplace_back("record.all_topics", true);
   auto options = rclcpp::NodeOptions()
     .use_global_arguments(false)
     .parameter_overrides(parameters);
@@ -309,6 +317,52 @@ TEST_P(ComposableRecorderTests, recorder_inner_params_passed_as_append_override)
   ASSERT_TRUE(recorder->get_value_of_bool_parameter(recorder->demo_attribute_name_));
   ASSERT_TRUE(recorder->demo_attribute_value);
   EXPECT_TRUE(fs::is_directory(root_bag_path_));
+}
+
+TEST_P(ComposableRecorderTests, recorder_without_topic_selection_throws)
+{
+  try {
+    auto recorder = std::make_shared<rosbag2_transport::Recorder>(
+      "no_selection_recorder", recorder_node_options(false));
+    FAIL() << "A recorder without anything to record was created";
+  } catch (const std::invalid_argument & e) {
+    EXPECT_THAT(e.what(), HasSubstr("Nothing to record"));
+  }
+  EXPECT_FALSE(fs::exists(root_bag_path_));
+}
+
+namespace
+{
+std::vector<std::string> g_log_messages;
+
+void capture_log(
+  const rcutils_log_location_t *, int, const char *, rcutils_time_point_value_t,
+  const char * format, va_list * args)
+{
+  char buffer[1024];
+  va_list args_copy;
+  va_copy(args_copy, *args);
+  vsnprintf(buffer, sizeof(buffer), format, args_copy);
+  va_end(args_copy);
+  g_log_messages.emplace_back(buffer);
+}
+}  // namespace
+
+TEST_P(ComposableRecorderTests, recorder_warns_about_unknown_parameters)
+{
+  auto options = recorder_node_options();
+  options.append_parameter_override("record.all", true);
+  options.append_parameter_override("other.all", true);
+
+  g_log_messages.clear();
+  auto previous_handler = rcutils_logging_get_output_handler();
+  rcutils_logging_set_output_handler(capture_log);
+  auto recorder = std::make_shared<rosbag2_transport::Recorder>("unknown_params_recorder", options);
+  rcutils_logging_set_output_handler(previous_handler);
+  recorder->stop();
+
+  EXPECT_THAT(g_log_messages, Contains(HasSubstr("Ignoring unknown parameter 'record.all'")));
+  EXPECT_THAT(g_log_messages, Not(Contains(HasSubstr("other.all"))));
 }
 
 TEST_P(ComposableRecorderTests, recorder_can_parse_parameters_from_file) {

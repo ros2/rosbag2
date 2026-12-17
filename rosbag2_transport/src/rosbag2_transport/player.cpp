@@ -2473,6 +2473,7 @@ Player::Player(const std::string & node_name, const rclcpp::NodeOptions & node_o
 {
   rosbag2_storage::StorageOptions storage_options = get_storage_options_from_node_params(*this);
   PlayOptions play_options = get_play_options_from_node_params(*this);
+  warn_about_undeclared_parameters(*this, {"play.", "storage."});
 
   std::shared_ptr<KeyboardHandler> keyboard_handler;
   if (!play_options.disable_keyboard_controls) {
