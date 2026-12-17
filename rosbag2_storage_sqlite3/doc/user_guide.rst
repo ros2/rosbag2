@@ -180,11 +180,17 @@ With ``resilient``, or with ``journal_mode = WAL`` in the configuration file:
   ``.db3-wal`` and ``.db3-shm``.
   After a crash, the recorded messages can be only in the ``.db3-wal`` file,
   so keep it together with the ``.db3`` file.
-* The file stays in WAL mode after recording.
-  Readers then need write access to the bag directory, also to play the bag;
-  from a read-only directory ``ros2 bag play`` stops with
-  ``attempt to write a readonly database``.
+* When a file is closed, at the end of the recording or when the bag is split,
+  its messages are moved into the ``.db3`` file and the file is switched back
+  to the default journal mode.
+  The ``.db3-wal`` and ``.db3-shm`` files go away, and the bag can be played
+  from a read-only directory.
 
+A file that was not closed, after a crash, or recorded with an older version
+of this plugin stays in WAL mode.
+Readers then need write access to the bag directory, also to play the bag;
+from a read-only directory ``ros2 bag play`` stops with
+``attempt to write a readonly database``.
 To copy or archive such a bag, switch the file back to the normal journal
 mode first.
 This also moves the messages from the ``.db3-wal`` file into the ``.db3``
