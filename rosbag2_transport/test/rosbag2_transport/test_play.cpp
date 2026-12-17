@@ -420,6 +420,43 @@ TEST_F(RosBag2PlayTestFixture, recorded_messages_are_played_for_all_topics)
           ElementsAre(40.0f, 2.0f, 0.0f)))));
 }
 
+TEST_F(RosBag2PlayTestFixture, sent_order_uses_recv_timestamps_when_send_timestamps_are_missing)
+{
+  // Storage plugins that don't store send timestamps (e.g. sqlite3) read them back as 0
+  auto msg = get_messages_basic_types()[0];
+  auto topic_types = std::vector<rosbag2_storage::TopicMetadata>{
+    {1u, "topic1", "test_msgs/msg/BasicTypes", "", {}, ""},
+  };
+  std::vector<std::shared_ptr<rosbag2_storage::SerializedBagMessage>> messages;
+  for (int32_t i = 0; i < 5; i++) {
+    msg->int32_value = i;
+    messages.push_back(serialize_test_message("topic1", i * 200, 0, msg));
+  }
+  auto prepared_mock_reader = std::make_unique<MockSequentialReader>();
+  prepared_mock_reader->prepare(messages, topic_types);
+  auto reader = std::make_unique<rosbag2_cpp::Reader>(std::move(prepared_mock_reader));
+  play_options_.message_order = rosbag2_transport::MessageOrder::SENT_TIMESTAMP;
+  auto player = std::make_shared<rosbag2_transport::Player>(
+    std::move(reader), storage_options_, play_options_);
+
+  std::vector<int32_t> played;
+  std::vector<std::chrono::steady_clock::time_point> play_times;
+  player->add_on_play_message_pre_callback(
+    [&](std::shared_ptr<rosbag2_storage::SerializedBagMessage> playing_msg) {
+      played.push_back(
+        deserialize_test_message<test_msgs::msg::BasicTypes>(playing_msg)->int32_value);
+      play_times.push_back(std::chrono::steady_clock::now());
+    });
+  player->play();
+  ASSERT_TRUE(player->wait_for_playback_to_start(10s));
+  ASSERT_TRUE(player->wait_for_playback_to_finish(10s));
+
+  EXPECT_THAT(played, ElementsAre(0, 1, 2, 3, 4));
+  ASSERT_EQ(play_times.size(), 5u);
+  // Played with the timing of the receive timestamps (800 ms), not all at once
+  EXPECT_GE(play_times.back() - play_times.front(), 600ms);
+}
+
 TEST_F(RosBag2PlayTestFixture, can_play_messages_with_queue_size_equal_one)
 {
   const auto msg = get_messages_basic_types()[0];
