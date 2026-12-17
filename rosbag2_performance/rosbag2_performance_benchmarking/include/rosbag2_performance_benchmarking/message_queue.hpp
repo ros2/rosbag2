@@ -39,7 +39,7 @@ public:
   void push(std::shared_ptr<T> elem)
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (queue_.size() > max_size_) {  // We skip the element and consider it "lost"
+    if (queue_.size() >= max_size_) {  // We skip the element and consider it "lost"
       ++unsuccessful_insert_count_;
       return;
     }

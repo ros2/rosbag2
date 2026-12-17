@@ -89,6 +89,19 @@ install(DIRECTORY
   DESTINATION share/${PROJECT_NAME}
 )
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_byte_producer
+    test/test_byte_producer.cpp
+    src/msg_utils/helpers.cpp)
+  target_include_directories(test_byte_producer PRIVATE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+  target_link_libraries(test_byte_producer
+    rclcpp::rclcpp
+    rosbag2_performance_benchmarking_msgs::rosbag2_performance_benchmarking_msgs
+    sensor_msgs::sensor_msgs)
+endif()
+
 if(BUILD_TESTING AND ENABLE_ROSBAG2_BENCHMARK_TESTS)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
