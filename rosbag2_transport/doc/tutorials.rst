@@ -421,11 +421,12 @@ With a listener running, play 3 seconds of ``long_bag``, starting 10 seconds aft
 
 Message 10 was recorded a few milliseconds before the 10 seconds mark, so it is skipped.
 
-When the playback ends, the node keeps running, and ``~/play`` plays again from the same start
-position.
-``playback_duration`` and ``playback_until_timestamp`` in the request set where the new playback
-ends; at least one of them must be set, or nothing is played.
-Start a player 13 seconds into the bag, which plays messages 14 to 16, and then replay 2 seconds:
+When the playback ends, the node keeps running, and ``~/play`` plays again.
+The request sets the new range: ``start_offset`` is an offset from the start of the bag, as
+``play.start_offset``, and ``playback_duration`` or ``playback_until_timestamp`` end the playback.
+A field left at zero means no offset or no limit, so ``~/play`` without arguments plays the whole bag.
+Start a player 13 seconds into the bag, which plays messages 14 to 16, and then replay 2 seconds
+starting 3 seconds into the bag:
 
 .. code-block:: console
 
@@ -433,17 +434,19 @@ Start a player 13 seconds into the bag, which plays messages 14 to 16, and then 
 
 .. code-block:: console
 
-   $ ros2 service call /rosbag2_player/play rosbag2_interfaces/srv/Play "{playback_duration: {sec: 2}}"
+   $ ros2 service call /rosbag2_player/play rosbag2_interfaces/srv/Play "{start_offset: {sec: 3}, playback_duration: {sec: 2}}"
    ...
    rosbag2_interfaces.srv.Play_Response(success=True)
 
 .. code-block:: text
 
-   [INFO] [1797506472.232585897] [listener]: I heard: [Hello World: 14]
-   [INFO] [1797506473.224433545] [listener]: I heard: [Hello World: 15]
-   [INFO] [1797506474.224426337] [listener]: I heard: [Hello World: 16]
-   [INFO] [1797506478.499936948] [listener]: I heard: [Hello World: 14]
-   [INFO] [1797506479.496163601] [listener]: I heard: [Hello World: 15]
+   [INFO] [1797509227.248299732] [listener]: I heard: [Hello World: 14]
+   [INFO] [1797509228.240685964] [listener]: I heard: [Hello World: 15]
+   [INFO] [1797509229.240660234] [listener]: I heard: [Hello World: 16]
+   [INFO] [1797509234.553551041] [listener]: I heard: [Hello World: 4]
+   [INFO] [1797509235.553539458] [listener]: I heard: [Hello World: 5]
+
+As with message 10 above, message 3 was recorded just before the 3 seconds mark.
 
 Publish the time of the bag on /clock
 -------------------------------------

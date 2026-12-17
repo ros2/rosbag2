@@ -377,6 +377,8 @@ private:
   void add_keyboard_callbacks();
   void create_control_services();
   void configure_play_until_timestamp();
+  /// \brief Set starting_time_ from the beginning of the bag and play_options_.start_offset.
+  void configure_starting_time();
   bool shall_stop_at_timestamp(const rcutils_time_point_value_t & msg_timestamp) const;
   rcutils_time_point_value_t get_message_order_timestamp(
     const rosbag2_storage::SerializedBagMessageSharedPtr & message) const;
@@ -433,6 +435,9 @@ private:
   bool skip_message_in_main_play_loop_ RCPPUTILS_TSA_GUARDED_BY(main_play_loop_mutex_) = false;
   std::mutex is_in_playback_mutex_;
   std::atomic_bool is_in_playback_ RCPPUTILS_TSA_GUARDED_BY(is_in_playback_mutex_) = false;
+  /// \brief True from a seek until the next message is taken from the refilled queue.
+  /// The queue is empty then because the seek purged it, not because reading is too slow.
+  std::atomic_bool queue_purged_by_seek_ = false;
   std::thread playback_thread_;
   std::condition_variable is_in_playback_cv_;
 
@@ -570,21 +575,8 @@ PlayerImpl::PlayerImpl(
   // about topics excluded from playback is not swallowed by the progress bar.
   resolve_playable_topics();
 
-  starting_time_ = readers_->get_earliest_timestamp();
+  configure_starting_time();
   const rcutils_time_point_value_t ending_time = readers_->get_latest_timestamp();
-  // If a non-default (positive) starting time offset is provided in PlayOptions,
-  // then add the offset to the starting time obtained from reader metadata
-  if (play_options_.start_offset < 0) {
-    RCLCPP_WARN_STREAM(
-      owner_->get_logger(),
-      "Invalid start offset value: " <<
-        RCUTILS_NS_TO_S(static_cast<double>(play_options_.start_offset)) <<
-        ". Negative start offset ignored.");
-  } else {
-    starting_time_ += play_options_.start_offset;
-  }
-
-  playback_duration_ = ending_time - starting_time_;
 
   progress_bar_ = std::make_unique<PlayerProgressBar>(
     std::cout, starting_time_, ending_time,
@@ -886,16 +878,24 @@ rosbag2_storage::SerializedBagMessageSharedPtr PlayerImpl::take_next_message_fro
   while (!stop_playback_ && message_queue_.empty() &&
     !is_storage_completely_loaded() && rclcpp::ok())
   {
-    RCLCPP_WARN_THROTTLE(
-      owner_->get_logger(),
-      *owner_->get_clock(),
-      1000,
-      "Message queue starved. Messages will be delayed. Consider "
-      "increasing the --read-ahead-queue-size option.");
+    // After a seek the queue is empty until it is refilled from the new position; that is not
+    // a sign of a too small queue.
+    if (!queue_purged_by_seek_) {
+      RCLCPP_WARN_THROTTLE(
+        owner_->get_logger(),
+        *owner_->get_clock(),
+        1000,
+        "Message queue starved. Messages will be delayed. Consider increasing the read-ahead "
+        "queue size (play.read_ahead_queue_size, or --read-ahead-queue-size in ros2 bag play).");
+    }
     std::this_thread::sleep_for(std::chrono::microseconds(100));
   }
   // Note: this only returns nullptr if no more messages
-  return message_queue_.take().value_or(nullptr);
+  auto message = message_queue_.take().value_or(nullptr);
+  if (message) {
+    queue_purged_by_seek_ = false;
+  }
+  return message;
 }
 
 bool PlayerImpl::play_next()
@@ -985,6 +985,7 @@ void PlayerImpl::seek(rcutils_time_point_value_t time_point)
   if (storage_loading_future_.valid()) {storage_loading_future_.get();}
 
   message_queue_.purge();
+  queue_purged_by_seek_ = true;
   readers_->seek(time_point);
   clock_->jump(time_point);
 
@@ -2347,10 +2348,25 @@ void PlayerImpl::create_control_services()
       rosbag2_interfaces::srv::Play::Request::ConstSharedPtr request,
       rosbag2_interfaces::srv::Play::Response::SharedPtr response)
     {
+      if (is_in_playback_) {
+        RCLCPP_WARN_STREAM(
+          owner_->get_logger(),
+          "Trying to play() while in playback, dismissing request.");
+        response->success = false;
+        return;
+      }
+      // start_offset is an offset from the beginning of the bag, as in PlayOptions.
+      // The message types can't leave a field unset, so a zero playback_duration or
+      // playback_until_timestamp means "no limit".
       play_options_.start_offset = rclcpp::Time(request->start_offset).nanoseconds();
-      play_options_.playback_duration = rclcpp::Duration(request->playback_duration);
-      play_options_.playback_until_timestamp =
+      const rclcpp::Duration playback_duration(request->playback_duration);
+      play_options_.playback_duration =
+      playback_duration == rclcpp::Duration(0, 0) ? rclcpp::Duration(-1, 0) : playback_duration;
+      const auto playback_until_timestamp =
       rclcpp::Time(request->playback_until_timestamp).nanoseconds();
+      play_options_.playback_until_timestamp =
+      playback_until_timestamp == 0 ? -1 : playback_until_timestamp;
+      configure_starting_time();
       configure_play_until_timestamp();
       response->success = owner_->play();
     });
@@ -2399,6 +2415,23 @@ void PlayerImpl::create_control_services()
         }
       }
     });
+}
+
+void PlayerImpl::configure_starting_time()
+{
+  starting_time_ = readers_->get_earliest_timestamp();
+  // If a non-default (positive) starting time offset is provided in PlayOptions,
+  // then add the offset to the starting time obtained from reader metadata
+  if (play_options_.start_offset < 0) {
+    RCLCPP_WARN_STREAM(
+      owner_->get_logger(),
+      "Invalid start offset value: " <<
+        RCUTILS_NS_TO_S(static_cast<double>(play_options_.start_offset)) <<
+        ". Negative start offset ignored.");
+  } else {
+    starting_time_ += play_options_.start_offset;
+  }
+  playback_duration_ = readers_->get_latest_timestamp() - starting_time_;
 }
 
 void PlayerImpl::configure_play_until_timestamp()

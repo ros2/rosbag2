@@ -361,7 +361,7 @@ All types are in ``rosbag2_interfaces/srv``.
    Stop the playback. The node keeps running.
 
 ``~/play`` (``Play``)
-   Play again after the playback ended or was stopped, until ``playback_duration`` or ``playback_until_timestamp``.
+   Play again after the playback ended or was stopped. ``start_offset`` is an offset from the start of the bag; ``playback_duration`` and ``playback_until_timestamp`` end the playback. Zero means no offset or no limit.
 
 Topics
 ------
