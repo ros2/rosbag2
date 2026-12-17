@@ -44,6 +44,8 @@ Writer
 ``create_topic(topic_metadata)`` / ``create_topic(topic_metadata, message_definition)``
    Declares a topic, with its type, serialization format and QoS profiles.
    Writing a message on an unknown topic with the methods that take a type name creates it.
+   Creating a topic again with the same type does nothing; with another type it throws
+   ``std::invalid_argument``, because a topic in a bag has only one type.
 
 ``write(...)``
    - ``write(SerializedBagMessage)``: the topic must have been created.
@@ -124,13 +126,18 @@ The index starts at 0 and grows with each split.
 Errors
 ------
 
-The methods throw ``std::runtime_error``. Some messages you may see:
+The methods throw ``std::runtime_error``, or ``std::invalid_argument`` for the topic type error.
+Some messages you may see:
 
 ``Bag is not open. Call open() before writing.``
    ``write()`` was called before ``open()``.
 
 ``Bag directory already exists (my_bag), can't overwrite existing bag``
    ``Writer::open()`` was given an existing directory.
+
+``Topic '/x' already exists in the bag with type 'std_msgs/msg/Int32', it can't be written with type 'std_msgs/msg/String'``
+   A message of another type was written on a topic that already exists, or the topic was created
+   again with another type.
 
 ``Bag is at end. No next message.``
    ``read_next()`` was called when ``has_next()`` was false.

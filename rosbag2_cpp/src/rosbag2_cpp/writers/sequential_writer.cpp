@@ -249,11 +249,31 @@ void SequentialWriter::close()
   converter_.reset();
 }
 
+namespace
+{
+/// Throw if a topic that already exists in the bag is created again with another type.
+void check_same_type(
+  const rosbag2_storage::TopicMetadata & existing,
+  const rosbag2_storage::TopicMetadata & requested)
+{
+  if (!existing.type.empty() && !requested.type.empty() && existing.type != requested.type) {
+    std::stringstream errmsg;
+    errmsg << "Topic '" << requested.name << "' already exists in the bag with type '" <<
+      existing.type << "', it can't be written with type '" << requested.type << "'";
+    throw std::invalid_argument(errmsg.str());
+  }
+}
+}  // namespace
+
 void SequentialWriter::create_topic(const rosbag2_storage::TopicMetadata & topic_with_type)
 {
-  // Don't need to lock topics_info_mutex_ since we are not modifying topics_names_to_info_ here
-  if (topics_names_to_info_.find(topic_with_type.name) != topics_names_to_info_.end()) {
-    return;  // nothing to do, topic already created
+  {
+    std::lock_guard<std::mutex> lock(topics_info_mutex_);
+    const auto it = topics_names_to_info_.find(topic_with_type.name);
+    if (it != topics_names_to_info_.end()) {
+      check_same_type(it->second.topic_metadata, topic_with_type);
+      return;  // nothing to do, topic already created
+    }
   }
   rosbag2_storage::MessageDefinition definition =
     message_definitions_.get_full_text_ext(topic_with_type.type, topic_with_type.name);
@@ -280,7 +300,9 @@ void SequentialWriter::create_topic(
   rosbag2_storage::TopicInformation info{};
   {
     std::lock_guard<std::mutex> lock(topics_info_mutex_);
-    if (topics_names_to_info_.find(topic_with_type.name) != topics_names_to_info_.end()) {
+    const auto it = topics_names_to_info_.find(topic_with_type.name);
+    if (it != topics_names_to_info_.end()) {
+      check_same_type(it->second.topic_metadata, topic_with_type);
       return;  // nothing to do, topic already created
     }
     info.topic_metadata = topic_with_type;
