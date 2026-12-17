@@ -18,16 +18,20 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
-#include <string>
 #include <stdexcept>
+#include <string>
 #include <thread>
+#include <utility>
 
-#include "helpers.hpp"
+#include "msg_utils/helpers.hpp"
+#include "rclcpp/generic_publisher.hpp"
 #include "rclcpp/node.hpp"
-#include "rclcpp/publisher.hpp"
+#include "rclcpp/serialization.hpp"
+#include "rclcpp/serialized_message.hpp"
 #include "rclcpp/utilities.hpp"
 #include "rosbag2_performance_benchmarking/publisher_group_config.hpp"
 #include "rosbag2_performance_benchmarking_msgs/msg/byte_array.hpp"
+#include "rosidl_runtime_cpp/traits.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/point_cloud2.hpp"
 
@@ -36,63 +40,53 @@ namespace msg_utils
 class ProducerBase
 {
 public:
+  virtual ~ProducerBase() = default;
   virtual void produce() = 0;
   virtual void wait_for_matched() = 0;
 };
 
-template<typename T>
-class MessageProducer final : public ProducerBase
+class GenericProducer final : public ProducerBase
 {
 public:
-  MessageProducer(rclcpp::Node & node, std::string topic, const PublisherGroupConfig & config);
+  GenericProducer(
+    rclcpp::Node & node,
+    const std::string & topic,
+    const std::string & topic_type,
+    const PublisherGroupConfig & config,
+    rclcpp::SerializedMessage serialized_msg)
+  : serialized_msg_(std::move(serialized_msg)),
+    publisher_(node.create_generic_publisher(topic, topic_type, config.qos))
+  {}
 
-  void produce() override;
-  void wait_for_matched() override;
+  void produce() override
+  {
+    if (!rclcpp::ok()) {
+      return;
+    }
+    publisher_->publish(serialized_msg_);
+  }
+
+  void wait_for_matched() override
+  {
+    const double max_subscription_wait_time = 5.0;
+    auto start_time = std::chrono::high_resolution_clock::now();
+    while (publisher_->get_subscription_count() == 0U) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      auto current_time = std::chrono::high_resolution_clock::now();
+      std::chrono::duration<double> elapsed = current_time - start_time;
+      if (elapsed.count() >= max_subscription_wait_time) {
+        throw std::runtime_error("Waited too long for subscription");
+      }
+    }
+  }
 
 private:
-  void resize(size_t size);
-
-  T message_;
-  std::shared_ptr<rclcpp::Publisher<T>> publisher_;
+  rclcpp::SerializedMessage serialized_msg_;
+  std::shared_ptr<rclcpp::GenericPublisher> publisher_;
 };
 
 template<typename T>
-MessageProducer<T>::MessageProducer(
-  rclcpp::Node & node, std::string topic,
-  const PublisherGroupConfig & config)
-: publisher_(node.create_publisher<T>(topic, config.qos))
-{
-  if (config.producer_config.message_size > 0) {
-    resize(config.producer_config.message_size);
-  }
-}
-
-template<typename T>
-void MessageProducer<T>::wait_for_matched()
-{
-  const double max_subscription_wait_time = 5.0;
-  auto start_time = std::chrono::high_resolution_clock::now();
-  while (publisher_->get_subscription_count() == 0U) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    auto current_time = std::chrono::high_resolution_clock::now();
-    std::chrono::duration<double> elapsed = current_time - start_time;
-    if (elapsed.count() >= max_subscription_wait_time) {
-      throw std::runtime_error("Waited too long for subscription");
-    }
-  }
-}
-
-template<typename T>
-void MessageProducer<T>::produce()
-{
-  if (!rclcpp::ok()) {
-    return;
-  }
-  publisher_->publish(message_);
-}
-
-template<typename T>
-void MessageProducer<T>::resize(size_t size)
+inline void resize_message(T &, size_t size)
 {
   (void)size;
   throw std::runtime_error(
@@ -101,21 +95,39 @@ void MessageProducer<T>::resize(size_t size)
 }
 
 template<>
-void MessageProducer<rosbag2_performance_benchmarking_msgs::msg::ByteArray>::resize(size_t size)
+inline void resize_message(
+  rosbag2_performance_benchmarking_msgs::msg::ByteArray & message, size_t size)
 {
-  helpers::generate_data(message_, size);
+  helpers::generate_data(message, size);
 }
 
 template<>
-void MessageProducer<sensor_msgs::msg::Image>::resize(size_t size)
+inline void resize_message(sensor_msgs::msg::Image & message, size_t size)
 {
-  helpers::generate_data(message_, size);
+  helpers::generate_data(message, size);
 }
 
 template<>
-void MessageProducer<sensor_msgs::msg::PointCloud2>::resize(size_t size)
+inline void resize_message(sensor_msgs::msg::PointCloud2 & message, size_t size)
 {
-  helpers::generate_data(message_, size);
+  helpers::generate_data(message, size);
+}
+
+template<typename T>
+std::shared_ptr<ProducerBase> make_producer(
+  rclcpp::Node & node,
+  const std::string & topic,
+  const PublisherGroupConfig & config)
+{
+  T message;
+  if (config.producer_config.message_size > 0) {
+    resize_message(message, config.producer_config.message_size);
+  }
+  rclcpp::SerializedMessage serialized_msg;
+  rclcpp::Serialization<T> serializer;
+  serializer.serialize_message(&message, &serialized_msg);
+  return std::make_shared<GenericProducer>(
+    node, topic, rosidl_generator_traits::name<T>(), config, std::move(serialized_msg));
 }
 
 }  // namespace msg_utils
