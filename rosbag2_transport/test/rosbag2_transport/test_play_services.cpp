@@ -39,6 +39,7 @@
 #include "rosbag2_interfaces/srv/get_rate.hpp"
 #include "rosbag2_interfaces/srv/is_paused.hpp"
 #include "rosbag2_interfaces/srv/pause.hpp"
+#include "rosbag2_interfaces/srv/play.hpp"
 #include "rosbag2_interfaces/srv/play_next.hpp"
 #include "rosbag2_interfaces/srv/resume.hpp"
 #include "rosbag2_interfaces/srv/set_rate.hpp"
@@ -559,4 +560,103 @@ TEST_F(PlaySrvsTest, stop_in_active_play) {
   // The second stop() call after playback has already stopped shall return return_code = 1
   stop_response = service_call_stop();
   ASSERT_EQ(stop_response->return_code, 1);
+}
+
+class PlayServiceRangeTest : public RosBag2PlayTestFixture
+{
+public:
+  using Play = rosbag2_interfaces::srv::Play;
+
+  /// Play 10 messages, 100 ms apart, with int32_value set to their index, once.
+  void SetUp() override
+  {
+    auto topic_types = std::vector<rosbag2_storage::TopicMetadata>{
+      {1u, test_topic_, "test_msgs/BasicTypes", "", {}, ""},
+    };
+    std::vector<std::shared_ptr<rosbag2_storage::SerializedBagMessage>> messages;
+    for (int32_t i = 0; i < 10; i++) {
+      auto message = get_messages_basic_types()[0];
+      message->int32_value = i;
+      messages.push_back(serialize_test_message(test_topic_, i * 100, message));
+    }
+    auto prepared_mock_reader = std::make_unique<MockSequentialReader>();
+    prepared_mock_reader->prepare(messages, topic_types);
+    auto reader = std::make_unique<rosbag2_cpp::Reader>(std::move(prepared_mock_reader));
+    rosbag2_transport::PlayOptions play_options;
+    play_options.disable_keyboard_controls = true;
+    player_ = std::make_shared<MockPlayer>(
+      std::move(reader), rosbag2_storage::StorageOptions{}, play_options, player_name_);
+
+    client_node_ = std::make_shared<rclcpp::Node>("test_play_range_client");
+    cli_play_ = client_node_->create_client<Play>("/" + player_name_ + "/play");
+    sub_ = client_node_->create_subscription<test_msgs::msg::BasicTypes>(
+      test_topic_, 10,
+      [this](std::shared_ptr<const test_msgs::msg::BasicTypes> msg) {
+        std::lock_guard<std::mutex> lk(received_mutex_);
+        received_.push_back(msg->int32_value);
+      });
+    exec_.add_node(player_);
+    exec_.add_node(client_node_);
+    spin_thread_ = std::thread([this]() {exec_.spin();});
+    ASSERT_TRUE(cli_play_->wait_for_service(5s));
+    ASSERT_TRUE(
+      wait_until_condition(
+        [this]() {return sub_->get_publisher_count() > 0;}, std::chrono::seconds(5)));
+  }
+
+  void TearDown() override
+  {
+    player_->stop();
+    exec_.cancel();
+    if (spin_thread_.joinable()) {spin_thread_.join();}
+  }
+
+  /// Play the whole bag once, then call ~/play with the request and return what it published.
+  std::vector<int32_t> replay(const Play::Request::SharedPtr & request)
+  {
+    EXPECT_TRUE(player_->play());
+    EXPECT_TRUE(player_->wait_for_playback_to_finish(10s));
+    // Let the last messages of the first playback arrive before forgetting them
+    std::this_thread::sleep_for(300ms);
+    {
+      std::lock_guard<std::mutex> lk(received_mutex_);
+      received_.clear();
+    }
+    auto future = cli_play_->async_send_request(request);
+    EXPECT_EQ(future.wait_for(5s), std::future_status::ready);
+    EXPECT_TRUE(future.get()->success);
+    player_->wait_for_playback_to_start(5s);
+    EXPECT_TRUE(player_->wait_for_playback_to_finish(10s));
+    // Let the last messages arrive
+    std::this_thread::sleep_for(300ms);
+    std::lock_guard<std::mutex> lk(received_mutex_);
+    return received_;
+  }
+
+  const std::string player_name_ = "rosbag2_player_for_test_play_range";
+  const std::string test_topic_ = "/player_play_range_test_topic";
+  std::shared_ptr<MockPlayer> player_;
+  rclcpp::Node::SharedPtr client_node_;
+  rclcpp::Client<Play>::SharedPtr cli_play_;
+  rclcpp::Subscription<test_msgs::msg::BasicTypes>::SharedPtr sub_;
+  rclcpp::executors::SingleThreadedExecutor exec_;
+  std::thread spin_thread_;
+  std::mutex received_mutex_;
+  std::vector<int32_t> received_;
+};
+
+TEST_F(PlayServiceRangeTest, play_applies_start_offset_and_zero_means_no_limit)
+{
+  // start_offset is an offset from the start of the bag; no duration or end time means no limit.
+  auto request = std::make_shared<Play::Request>();
+  request->start_offset.nanosec = 450000000;
+  EXPECT_THAT(replay(request), ElementsAre(5, 6, 7, 8, 9));
+}
+
+TEST_F(PlayServiceRangeTest, play_with_playback_duration)
+{
+  auto request = std::make_shared<Play::Request>();
+  request->start_offset.nanosec = 250000000;
+  request->playback_duration.nanosec = 300000000;
+  EXPECT_THAT(replay(request), ElementsAre(3, 4, 5));
 }
