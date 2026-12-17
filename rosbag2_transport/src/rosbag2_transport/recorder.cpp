@@ -527,6 +527,9 @@ private:
   std::atomic<bool> discovery_running_ = false;
   std::atomic_uchar paused_ = 0;
   std::atomic<bool> in_recording_ = false;
+  /// \brief Whether the event callbacks were already added to the writer.
+  /// The writer keeps its callbacks across sessions, so they must only be added once.
+  bool writer_event_callbacks_added_ = false;
   std::shared_ptr<KeyboardHandler> keyboard_handler_;
   KeyboardHandler::callback_handle_t toggle_paused_key_callback_handle_ =
     KeyboardHandler::invalid_handle;
@@ -775,16 +778,22 @@ bool RecorderImpl::record(const std::string & uri)
     storage_options_,
     {record_options_.input_serialization_format, record_options_.output_serialization_format});
 
-  rosbag2_cpp::bag_events::WriterEventCallbacks callbacks;
-  callbacks.write_split_callback =
-    [this](rosbag2_cpp::bag_events::BagSplitInfo & info) {
-      event_notifier_->on_bag_split_in_recorder(info);
-    };
-  callbacks.messages_lost_callback =
-    [this](const std::vector<rosbag2_cpp::bag_events::MessagesLostInfo> & msgs_lost_info) {
-      event_notifier_->on_messages_lost_in_recorder(msgs_lost_info);
-    };
-  writer_->add_event_callbacks(callbacks);
+  // The writer keeps its event callbacks when it is closed and opened again, so add them only on
+  // the first recording. Adding them for every ~/record session made each event be published
+  // once more per session.
+  if (!writer_event_callbacks_added_) {
+    rosbag2_cpp::bag_events::WriterEventCallbacks callbacks;
+    callbacks.write_split_callback =
+      [this](rosbag2_cpp::bag_events::BagSplitInfo & info) {
+        event_notifier_->on_bag_split_in_recorder(info);
+      };
+    callbacks.messages_lost_callback =
+      [this](const std::vector<rosbag2_cpp::bag_events::MessagesLostInfo> & msgs_lost_info) {
+        event_notifier_->on_messages_lost_in_recorder(msgs_lost_info);
+      };
+    writer_->add_event_callbacks(callbacks);
+    writer_event_callbacks_added_ = true;
+  }
 
   if (!record_options_.use_sim_time) {
     subscribe_topics(get_requested_or_available_topics());

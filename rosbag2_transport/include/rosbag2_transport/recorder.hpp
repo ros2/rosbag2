@@ -109,8 +109,8 @@ public:
     const rclcpp::NodeOptions & node_options,
     bool start_recording);
 
-  /// \brief Constructor which will construct Recorder class with provided parameters and default
-  /// KeyboardHandler class initialized with parameter which is disabling signal handlers in it.
+  /// \brief Constructor which will construct Recorder class with provided parameters.
+  /// It creates a KeyboardHandler, unless record_options.disable_keyboard_controls is true.
   /// \param writer Shared pointer to the instance of the rosbag2_cpp::Writer class. Shall not be
   /// null_ptr.
   /// \param storage_options Storage options which will be applied to the rosbag2_cpp::writer class
