@@ -208,7 +208,7 @@ private:
   bool write_lock_free(std::shared_ptr<const rosbag2_storage::SerializedBagMessage> msg);
   void open_impl(const std::string & uri, const std::string & preset_profile,
                  rosbag2_storage::storage_interfaces::IOFlag io_flag,
-                 const std::string & storage_config_uri);
+                 const std::string & storage_config_uri, uint64_t max_bagfile_size = 0);
 
   /// \brief Check if topic match with the selection criteria by the white list or regex during
   /// data read.
@@ -297,7 +297,7 @@ void MCAPStorage::open(const rosbag2_storage::StorageOptions & storage_options,
                        rosbag2_storage::storage_interfaces::IOFlag io_flag)
 {
   open_impl(storage_options.uri, storage_options.storage_preset_profile, io_flag,
-            storage_options.storage_config_uri);
+            storage_options.storage_config_uri, storage_options.max_bagfile_size);
 }
 
 static void SetOptionsForPreset(const std::string & preset_profile, McapWriterOptions & options)
@@ -323,7 +323,7 @@ static void SetOptionsForPreset(const std::string & preset_profile, McapWriterOp
 
 void MCAPStorage::open_impl(const std::string & uri, const std::string & preset_profile,
                             rosbag2_storage::storage_interfaces::IOFlag io_flag,
-                            const std::string & storage_config_uri)
+                            const std::string & storage_config_uri, uint64_t max_bagfile_size)
 {
   switch (io_flag) {
     case rosbag2_storage::storage_interfaces::IOFlag::READ_ONLY: {
@@ -364,6 +364,13 @@ void MCAPStorage::open_impl(const std::string & uri, const std::string & preset_
       if (!storage_config_uri.empty()) {
         YAML::Node yaml_node = YAML::LoadFile(storage_config_uri);
         YAML::convert<McapWriterOptions>::decode(yaml_node, options);
+      }
+      // The bag file size only counts the chunks already written to the file, so a bag can only
+      // be split once a whole chunk is written. Use chunks no larger than the maximum bag file
+      // size, so that the bag is split close to that size.
+      if (max_bagfile_size != rosbag2_storage::storage_interfaces::MAX_BAGFILE_SIZE_NO_SPLIT &&
+          !options.noChunking && options.chunkSize > max_bagfile_size) {
+        options.chunkSize = max_bagfile_size;
       }
 
       auto status = mcap_writer_->open(relative_path_, options);
