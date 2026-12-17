@@ -740,3 +740,54 @@ TEST_F(SQLiteTopicFilterTestFixture, FilterWithExcludeRegexOnly)
 
   EXPECT_FALSE(readable_storage->has_next());
 }
+
+TEST_F(SQLiteTopicFilterTestFixture, FilterWithExcludedServiceEventsListOnly)
+{
+  auto readable_storage = open_test_bag_for_read_only();
+  // Only an excluded service list, without an excluded topic list.
+  rosbag2_storage::StorageFilter storage_filter{};
+  storage_filter.exclude_service_events = {"service_topic2/_service_event"};
+  readable_storage->set_filter(storage_filter);
+
+  std::vector<std::string> topic_names;
+  while (readable_storage->has_next()) {
+    topic_names.push_back(readable_storage->read_next()->topic_name);
+  }
+  EXPECT_THAT(
+    topic_names, ElementsAre(
+      "topic1",
+      "service_topic1/_service_event",
+      "action1/_action/send_goal/_service_event",
+      "topic2",
+      "action_topic2/_action/cancel_goal/_service_event",
+      "action1/_action/get_result/_service_event",
+      "topic3",
+      "action1/_action/feedback",
+      "action1/_action/status"));
+}
+
+TEST_F(SQLiteTopicFilterTestFixture, FilterWithExcludedActionsListOnly)
+{
+  auto readable_storage = open_test_bag_for_read_only();
+  // Only an excluded action list, without an excluded topic or service list.
+  rosbag2_storage::StorageFilter storage_filter{};
+  storage_filter.exclude_actions_interfaces = {
+    "action1/_action/send_goal/_service_event",
+    "action1/_action/get_result/_service_event",
+    "action1/_action/feedback",
+    "action1/_action/status"};
+  readable_storage->set_filter(storage_filter);
+
+  std::vector<std::string> topic_names;
+  while (readable_storage->has_next()) {
+    topic_names.push_back(readable_storage->read_next()->topic_name);
+  }
+  EXPECT_THAT(
+    topic_names, ElementsAre(
+      "topic1",
+      "service_topic1/_service_event",
+      "topic2",
+      "action_topic2/_action/cancel_goal/_service_event",
+      "service_topic2/_service_event",
+      "topic3"));
+}
