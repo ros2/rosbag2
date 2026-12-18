@@ -214,9 +214,9 @@ TEST_F(RecordIntegrationTestFixture, cpu_only_backend_spellings_are_treated_as_c
     auto options_with_topics = record_options;
     options_with_topics.buffer_aware_topics = {topic};
     EXPECT_THROW(
-      std::make_shared<rosbag2_transport::Recorder>(
+      static_cast<void>(std::make_shared<rosbag2_transport::Recorder>(
         std::make_shared<rosbag2_cpp::Writer>(std::make_unique<MockSequentialWriter>()),
-        storage_options_, options_with_topics),
+        storage_options_, options_with_topics)),
       std::invalid_argument);
 
     auto recorder = std::make_shared<rosbag2_transport::Recorder>(
@@ -370,8 +370,8 @@ TEST_F(RecordIntegrationTestFixture, buffer_aware_topics_without_a_backend_fails
   record_options.buffer_aware_topics = {"/some_topic"};
 
   EXPECT_THROW(
-    std::make_shared<rosbag2_transport::Recorder>(
-      std::move(writer_), storage_options_, record_options),
+    static_cast<void>(std::make_shared<rosbag2_transport::Recorder>(
+      std::move(writer_), storage_options_, record_options)),
     std::invalid_argument);
 }
 
