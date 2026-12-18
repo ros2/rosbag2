@@ -31,6 +31,7 @@
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <sensor_msgs/msg/joy.hpp>
+#include <sensor_msgs/msg/joy_feedback.hpp>
 #include <sensor_msgs/msg/joy_feedback_array.hpp>
 #include <sensor_msgs/msg/laser_echo.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
@@ -38,22 +39,22 @@
 #include <sensor_msgs/msg/multi_dof_joint_state.hpp>
 #include <sensor_msgs/msg/multi_echo_laser_scan.hpp>
 #include <sensor_msgs/msg/nav_sat_fix.hpp>
+#include <sensor_msgs/msg/nav_sat_status.hpp>
 #include <sensor_msgs/msg/point_cloud.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/msg/point_field.hpp>
 #include <sensor_msgs/msg/range.hpp>
+#include <sensor_msgs/msg/region_of_interest.hpp>
 #include <sensor_msgs/msg/relative_humidity.hpp>
 #include <sensor_msgs/msg/temperature.hpp>
 #include <sensor_msgs/msg/time_reference.hpp>
 
-#include "msg_utils/message_producer.hpp"
-#include "rclcpp/node.hpp"
-#include "rosbag2_performance_benchmarking/publisher_group_config.hpp"
+#include "message_producer.hpp"
 
 #define IF_KEY_MATCH_TYPE_CREATE_MSG_PRODUCER_ELSE(space, type) \
   if (key == #space "::msg::"#type) { \
     using space::msg::type; \
-    return std::make_shared<GenericProducer>(MessageTypeTag<type>{}, node, topic, config); \
+    return std::make_shared<MessageProducer<type>>(args ...); \
   } else  // NOLINT  not closed `if` in macro is on purpose
 
 #define IF_KEY_MATCH_TYPE_CREATE_BENCHMARKING_MSG_PRODUCER_ELSE(type) \
@@ -63,11 +64,8 @@
 
 namespace msg_utils
 {
-inline std::shared_ptr<ProducerBase> create(
-  const std::string & key,
-  rclcpp::Node & node,
-  const std::string & topic,
-  const PublisherGroupConfig & config)
+template<typename ... Args>
+std::shared_ptr<ProducerBase> create(std::string key, Args & ... args)
 {
   IF_KEY_MATCH_TYPE_CREATE_BENCHMARKING_MSG_PRODUCER_ELSE(ByteArray)
 

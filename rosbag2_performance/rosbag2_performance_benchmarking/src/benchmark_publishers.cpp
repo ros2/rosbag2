@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "rosbag2_performance_benchmarking/byte_producer.hpp"
 #include "rosbag2_performance_benchmarking/config_utils.hpp"
 #include "rosbag2_performance_benchmarking/publisher_group_config.hpp"
 #include "rosbag2_performance_benchmarking/thread_pool.hpp"
