@@ -185,10 +185,16 @@ public:
           },
           std::chrono::seconds(10)));
       current_sim_time_ = rclcpp::Time(1, 0, RCL_ROS_TIME);
-      publish_clock(current_sim_time_);
+      // Publish the clock until the recorder receives it. The subscription count above only
+      // tells that the publisher discovered the subscription. The subscription may not have
+      // discovered the publisher yet, and it is best effort, so a single message can be lost.
       ASSERT_TRUE(
         rosbag2_test_common::wait_until_condition(
-          [this]() {return recorder_->get_clock()->started();},
+          [this]()
+          {
+            publish_clock(current_sim_time_);
+            return recorder_->get_clock()->started();
+          },
           std::chrono::seconds(10)));
       EXPECT_EQ(recorder_->get_clock()->get_clock_type(), RCL_ROS_TIME);
       ASSERT_TRUE(recorder_->get_clock()->ros_time_is_active());
