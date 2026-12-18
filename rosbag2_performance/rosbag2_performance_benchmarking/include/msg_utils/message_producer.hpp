@@ -21,7 +21,6 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <utility>
 
 #include "msg_utils/helpers.hpp"
 #include "rclcpp/generic_publisher.hpp"
@@ -37,6 +36,9 @@
 
 namespace msg_utils
 {
+template<typename T>
+struct MessageTypeTag {};
+
 class ProducerBase
 {
 public:
@@ -48,30 +50,40 @@ public:
 class GenericProducer final : public ProducerBase
 {
 public:
+  template<typename T>
   GenericProducer(
+    MessageTypeTag<T>,
     rclcpp::Node & node,
     const std::string & topic,
-    const std::string & topic_type,
-    const PublisherGroupConfig & config,
-    rclcpp::SerializedMessage serialized_msg);
+    const PublisherGroupConfig & config);
 
   void produce() override;
   void wait_for_matched() override;
 
 private:
+  template<typename T>
+  static void resize(T & message, size_t size);
+
   rclcpp::SerializedMessage serialized_msg_;
   std::shared_ptr<rclcpp::GenericPublisher> publisher_;
 };
 
-inline GenericProducer::GenericProducer(
+template<typename T>
+GenericProducer::GenericProducer(
+  MessageTypeTag<T>,
   rclcpp::Node & node,
   const std::string & topic,
-  const std::string & topic_type,
-  const PublisherGroupConfig & config,
-  rclcpp::SerializedMessage serialized_msg)
-: serialized_msg_(std::move(serialized_msg)),
-  publisher_(node.create_generic_publisher(topic, topic_type, config.qos))
-{}
+  const PublisherGroupConfig & config)
+: publisher_(node.create_generic_publisher(
+      topic, rosidl_generator_traits::name<T>(), config.qos))
+{
+  T message;
+  if (config.producer_config.message_size > 0) {
+    resize(message, config.producer_config.message_size);
+  }
+  rclcpp::Serialization<T> serializer;
+  serializer.serialize_message(&message, &serialized_msg_);
+}
 
 inline void GenericProducer::wait_for_matched()
 {
@@ -96,7 +108,7 @@ inline void GenericProducer::produce()
 }
 
 template<typename T>
-inline void resize_message(T &, size_t size)
+void GenericProducer::resize(T &, size_t size)
 {
   (void)size;
   throw std::runtime_error(
@@ -105,39 +117,22 @@ inline void resize_message(T &, size_t size)
 }
 
 template<>
-inline void resize_message(
+inline void GenericProducer::resize(
   rosbag2_performance_benchmarking_msgs::msg::ByteArray & message, size_t size)
 {
   helpers::generate_data(message, size);
 }
 
 template<>
-inline void resize_message(sensor_msgs::msg::Image & message, size_t size)
+inline void GenericProducer::resize(sensor_msgs::msg::Image & message, size_t size)
 {
   helpers::generate_data(message, size);
 }
 
 template<>
-inline void resize_message(sensor_msgs::msg::PointCloud2 & message, size_t size)
+inline void GenericProducer::resize(sensor_msgs::msg::PointCloud2 & message, size_t size)
 {
   helpers::generate_data(message, size);
-}
-
-template<typename T>
-std::shared_ptr<ProducerBase> make_producer(
-  rclcpp::Node & node,
-  const std::string & topic,
-  const PublisherGroupConfig & config)
-{
-  T message;
-  if (config.producer_config.message_size > 0) {
-    resize_message(message, config.producer_config.message_size);
-  }
-  rclcpp::SerializedMessage serialized_msg;
-  rclcpp::Serialization<T> serializer;
-  serializer.serialize_message(&message, &serialized_msg);
-  return std::make_shared<GenericProducer>(
-    node, topic, rosidl_generator_traits::name<T>(), config, std::move(serialized_msg));
 }
 
 }  // namespace msg_utils

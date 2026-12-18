@@ -53,7 +53,7 @@
 #define IF_KEY_MATCH_TYPE_CREATE_MSG_PRODUCER_ELSE(space, type) \
   if (key == #space "::msg::"#type) { \
     using space::msg::type; \
-    return make_producer<type>(node, topic, config); \
+    return std::make_shared<GenericProducer>(MessageTypeTag<type>{}, node, topic, config); \
   } else  // NOLINT  not closed `if` in macro is on purpose
 
 #define IF_KEY_MATCH_TYPE_CREATE_BENCHMARKING_MSG_PRODUCER_ELSE(type) \
