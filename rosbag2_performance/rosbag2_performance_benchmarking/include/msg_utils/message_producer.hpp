@@ -53,37 +53,47 @@ public:
     const std::string & topic,
     const std::string & topic_type,
     const PublisherGroupConfig & config,
-    rclcpp::SerializedMessage serialized_msg)
-  : serialized_msg_(std::move(serialized_msg)),
-    publisher_(node.create_generic_publisher(topic, topic_type, config.qos))
-  {}
+    rclcpp::SerializedMessage serialized_msg);
 
-  void produce() override
-  {
-    if (!rclcpp::ok()) {
-      return;
-    }
-    publisher_->publish(serialized_msg_);
-  }
-
-  void wait_for_matched() override
-  {
-    const double max_subscription_wait_time = 5.0;
-    auto start_time = std::chrono::high_resolution_clock::now();
-    while (publisher_->get_subscription_count() == 0U) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(50));
-      auto current_time = std::chrono::high_resolution_clock::now();
-      std::chrono::duration<double> elapsed = current_time - start_time;
-      if (elapsed.count() >= max_subscription_wait_time) {
-        throw std::runtime_error("Waited too long for subscription");
-      }
-    }
-  }
+  void produce() override;
+  void wait_for_matched() override;
 
 private:
   rclcpp::SerializedMessage serialized_msg_;
   std::shared_ptr<rclcpp::GenericPublisher> publisher_;
 };
+
+inline GenericProducer::GenericProducer(
+  rclcpp::Node & node,
+  const std::string & topic,
+  const std::string & topic_type,
+  const PublisherGroupConfig & config,
+  rclcpp::SerializedMessage serialized_msg)
+: serialized_msg_(std::move(serialized_msg)),
+  publisher_(node.create_generic_publisher(topic, topic_type, config.qos))
+{}
+
+inline void GenericProducer::wait_for_matched()
+{
+  const double max_subscription_wait_time = 5.0;
+  auto start_time = std::chrono::high_resolution_clock::now();
+  while (publisher_->get_subscription_count() == 0U) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    auto current_time = std::chrono::high_resolution_clock::now();
+    std::chrono::duration<double> elapsed = current_time - start_time;
+    if (elapsed.count() >= max_subscription_wait_time) {
+      throw std::runtime_error("Waited too long for subscription");
+    }
+  }
+}
+
+inline void GenericProducer::produce()
+{
+  if (!rclcpp::ok()) {
+    return;
+  }
+  publisher_->publish(serialized_msg_);
+}
 
 template<typename T>
 inline void resize_message(T &, size_t size)
