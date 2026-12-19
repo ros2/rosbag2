@@ -89,11 +89,16 @@ private:
 
 rclcpp::QoS qos_from_handle(const py::handle source)
 {
-  PyObject * raw_obj = PyObject_CallMethod(source.ptr(), "get_c_qos_profile", "");
-  const auto py_obj = py::cast<py::object>(raw_obj);
-  const auto rmw_qos_profile = py_obj.cast<rmw_qos_profile_t>();
-  const auto qos_init = rclcpp::QoSInitialization::from_rmw(rmw_qos_profile);
-  return rclcpp::QoS{qos_init, rmw_qos_profile};
+  // rclpy hands out the rmw_qos_profile_t in a PyCapsule, so that this does not depend on
+  // the library that was used to create the rclpy bindings.
+  const py::object capsule = source.attr("get_c_qos_profile")().attr("to_capsule")();
+  const auto * rmw_qos_profile = static_cast<const rmw_qos_profile_t *>(
+    PyCapsule_GetPointer(capsule.ptr(), "rmw_qos_profile_t"));
+  if (nullptr == rmw_qos_profile) {
+    throw py::error_already_set();
+  }
+  const auto qos_init = rclcpp::QoSInitialization::from_rmw(*rmw_qos_profile);
+  return rclcpp::QoS{qos_init, *rmw_qos_profile};
 }
 
 QoSMap qos_map_from_py_dict(const py::dict & dict)
