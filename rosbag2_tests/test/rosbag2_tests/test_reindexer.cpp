@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -166,6 +167,211 @@ TEST_P(ReindexTestFixture, test_multiple_files) {
         }
       ) != target_metadata.topics_with_message_count.end()
     );
+  }
+}
+
+TEST_P(ReindexTestFixture, test_single_unnumbered_file) {
+  create_test_bag(10, 1);
+
+  // create_test_bag calls split_bagfile() after the last file, leaving a trailing empty file
+  ASSERT_GE(original_metadata_.relative_file_paths.size(), 1u);
+  for (size_t i = 1; i < original_metadata_.relative_file_paths.size(); ++i) {
+    fs::remove(root_bag_path_ / original_metadata_.relative_file_paths[i]);
+  }
+  auto original_file = root_bag_path_ / original_metadata_.relative_file_paths[0];
+  auto renamed_filename = "renamed_bag" + original_file.extension().string();
+  fs::rename(original_file, root_bag_path_ / renamed_filename);
+
+  // Add an unrelated non-storage file to ensure it is skipped gracefully
+  {
+    std::ofstream notes(root_bag_path_ / "notes.txt");
+    notes << "not a bag file";
+  }
+
+  rosbag2_storage::MetadataIo metadata_io{};
+  rosbag2_cpp::Reindexer reindexer{};
+  rosbag2_storage::StorageOptions storage_options{};
+  storage_options.uri = root_bag_path_.string();
+
+  ASSERT_FALSE(metadata_io.metadata_file_exists(root_bag_path_.string()));
+  reindexer.reindex(storage_options);
+  ASSERT_TRUE(metadata_io.metadata_file_exists(root_bag_path_.string()));
+
+  auto generated_metadata = metadata_io.read_metadata(root_bag_path_.string());
+  EXPECT_EQ(generated_metadata.storage_identifier, GetParam());
+  EXPECT_EQ(generated_metadata.relative_file_paths, std::vector<std::string>{renamed_filename});
+  EXPECT_EQ(generated_metadata.message_count, original_metadata_.message_count);
+}
+
+TEST_P(ReindexTestFixture, test_multiple_unnumbered_files_ordered_by_start_time) {
+  create_test_bag(10, 3);
+
+  ASSERT_GE(original_metadata_.relative_file_paths.size(), 3u);
+  for (size_t i = 3; i < original_metadata_.relative_file_paths.size(); ++i) {
+    fs::remove(root_bag_path_ / original_metadata_.relative_file_paths[i]);
+  }
+  // Rename files in reverse alphabetical order relative to their chronological order
+  std::vector<std::string> renamed_names;
+  const std::vector<std::string> prefixes = {"c_first", "b_second", "a_third"};
+  for (size_t i = 0; i < 3; ++i) {
+    auto original_file = root_bag_path_ / original_metadata_.relative_file_paths[i];
+    auto new_name = prefixes[i] + original_file.extension().string();
+    fs::rename(original_file, root_bag_path_ / new_name);
+    renamed_names.push_back(new_name);
+  }
+
+  rosbag2_storage::MetadataIo metadata_io{};
+  rosbag2_cpp::Reindexer reindexer{};
+  rosbag2_storage::StorageOptions storage_options{};
+  storage_options.uri = root_bag_path_.string();
+
+  reindexer.reindex(storage_options);
+  ASSERT_TRUE(metadata_io.metadata_file_exists(root_bag_path_.string()));
+
+  auto generated_metadata = metadata_io.read_metadata(root_bag_path_.string());
+  EXPECT_EQ(generated_metadata.storage_identifier, GetParam());
+  EXPECT_EQ(generated_metadata.relative_file_paths, renamed_names);
+  EXPECT_EQ(generated_metadata.message_count, original_metadata_.message_count);
+  EXPECT_EQ(generated_metadata.starting_time, original_metadata_.starting_time);
+  EXPECT_EQ(generated_metadata.duration, original_metadata_.duration);
+}
+
+TEST_P(ReindexTestFixture, test_unnumbered_files_with_empty_file_preserves_timestamps) {
+  {
+    rosbag2_cpp::Writer writer;
+    rosbag2_storage::StorageOptions opts;
+    opts.storage_id = GetParam();
+    opts.uri = root_bag_path_.string();
+    writer.open(opts);
+    rosbag2_storage::TopicMetadata topic;
+    topic.name = "/test_topic";
+    topic.type = "std_msgs/msg/String";
+    writer.create_topic(topic);
+    std_msgs::msg::String msg;
+    msg.data = "hello";
+    rclcpp::Time stamp(1000, 0);
+    for (int i = 0; i < 5; ++i) {
+      writer.write(msg, topic.name, stamp);
+      stamp += rclcpp::Duration::from_nanoseconds(10 * 1000 * 1000);
+    }
+    // Create a trailing empty split file
+    writer.split_bagfile();
+  }
+
+  rosbag2_storage::MetadataIo metadata_io{};
+  auto original_meta = metadata_io.read_metadata(root_bag_path_.string());
+  fs::remove(root_bag_path_ / "metadata.yaml");
+  ASSERT_EQ(original_meta.relative_file_paths.size(), 2u);
+
+  auto ext = fs::path(original_meta.relative_file_paths[0]).extension().string();
+  const std::string data_file = "z_data" + ext;
+  const std::string empty_file = "a_empty" + ext;
+  fs::rename(root_bag_path_ / original_meta.relative_file_paths[0], root_bag_path_ / data_file);
+  fs::rename(root_bag_path_ / original_meta.relative_file_paths[1], root_bag_path_ / empty_file);
+
+  rosbag2_cpp::Reindexer reindexer{};
+  rosbag2_storage::StorageOptions storage_options{};
+  storage_options.uri = root_bag_path_.string();
+  reindexer.reindex(storage_options);
+
+  auto generated_metadata = metadata_io.read_metadata(root_bag_path_.string());
+  EXPECT_EQ(generated_metadata.storage_identifier, GetParam());
+  EXPECT_EQ(
+    generated_metadata.relative_file_paths,
+    (std::vector<std::string>{data_file, empty_file}));
+  EXPECT_EQ(generated_metadata.message_count, 5u);
+  EXPECT_EQ(
+    generated_metadata.starting_time.time_since_epoch().count(),
+    rclcpp::Time(1000, 0).nanoseconds());
+  EXPECT_EQ(generated_metadata.duration.count(), 40 * 1000 * 1000);
+}
+
+TEST_P(ReindexTestFixture, test_no_valid_storage_files_throws) {
+  fs::create_directories(root_bag_path_);
+  {
+    std::ofstream notes(root_bag_path_ / "notes.txt");
+    notes << "not a bag file";
+  }
+
+  rosbag2_cpp::Reindexer reindexer{};
+  rosbag2_storage::StorageOptions storage_options{};
+  storage_options.uri = root_bag_path_.string();
+
+  EXPECT_THROW(reindexer.reindex(storage_options), std::runtime_error);
+}
+
+TEST_F(TemporaryDirectoryFixture, test_mixed_storage_formats_not_merged) {
+  if (rosbag2_test_common::kTestedStorageIDs.size() < 2) {
+    GTEST_SKIP() << "Requires at least two storage plugins to test mixed formats";
+  }
+  const std::string & first_storage_id = rosbag2_test_common::kTestedStorageIDs[0];
+  const std::string & second_storage_id = rosbag2_test_common::kTestedStorageIDs[1];
+
+  auto first_dir = fs::path(temporary_dir_path_) / "src_first";
+  auto second_dir = fs::path(temporary_dir_path_) / "src_second";
+  auto mixed_dir = fs::path(temporary_dir_path_) / "mixed_bag";
+  fs::create_directories(mixed_dir);
+
+  auto write_single_bag = [](const fs::path & dir, const std::string & storage_id, int count) {
+      rosbag2_cpp::Writer writer;
+      rosbag2_storage::StorageOptions opts;
+      opts.storage_id = storage_id;
+      opts.uri = dir.string();
+      writer.open(opts);
+      rosbag2_storage::TopicMetadata topic;
+      topic.name = "/test_topic";
+      topic.type = "std_msgs/msg/String";
+      writer.create_topic(topic);
+      std_msgs::msg::String msg;
+      msg.data = storage_id;
+      rclcpp::Time stamp(1000, 0);
+      for (int i = 0; i < count; ++i) {
+        writer.write(msg, topic.name, stamp);
+        stamp += rclcpp::Duration::from_nanoseconds(10 * 1000 * 1000);
+      }
+    };
+
+  write_single_bag(first_dir, first_storage_id, 5);
+  write_single_bag(second_dir, second_storage_id, 7);
+
+  rosbag2_storage::MetadataIo metadata_io{};
+  auto first_meta = metadata_io.read_metadata(first_dir.string());
+  auto second_meta = metadata_io.read_metadata(second_dir.string());
+  ASSERT_EQ(first_meta.relative_file_paths.size(), 1u);
+  ASSERT_EQ(second_meta.relative_file_paths.size(), 1u);
+
+  const std::string first_filename =
+    "a_rec" + fs::path(first_meta.relative_file_paths[0]).extension().string();
+  const std::string second_filename =
+    "b_rec" + fs::path(second_meta.relative_file_paths[0]).extension().string();
+
+  fs::copy_file(first_dir / first_meta.relative_file_paths[0], mixed_dir / first_filename);
+  fs::copy_file(second_dir / second_meta.relative_file_paths[0], mixed_dir / second_filename);
+
+  // Auto-detect picks first valid file's storage format and skips the other format
+  {
+    rosbag2_cpp::Reindexer reindexer{};
+    rosbag2_storage::StorageOptions opts{};
+    opts.uri = mixed_dir.string();
+    reindexer.reindex(opts);
+    auto meta = metadata_io.read_metadata(mixed_dir.string());
+    EXPECT_EQ(meta.storage_identifier, first_storage_id);
+    EXPECT_EQ(meta.relative_file_paths, std::vector<std::string>{first_filename});
+    EXPECT_EQ(meta.message_count, 5u);
+    fs::remove(mixed_dir / "metadata.yaml");
+  }
+
+  // Explicit storage_id keeps only the requested format and skips the other
+  {
+    rosbag2_cpp::Reindexer reindexer{};
+    rosbag2_storage::StorageOptions opts{};
+    opts.uri = mixed_dir.string();
+    opts.storage_id = second_storage_id;
+    reindexer.reindex(opts);
+    auto meta = metadata_io.read_metadata(mixed_dir.string());
+    EXPECT_EQ(meta.storage_identifier, second_storage_id);
+    EXPECT_EQ(meta.relative_file_paths, std::vector<std::string>{second_filename});
+    EXPECT_EQ(meta.message_count, 7u);
   }
 }
 

@@ -99,7 +99,10 @@ private:
   const std::string kOldFileFormatRegexStr = R"((.*)_(\d+)(\.[a-zA-Z0-9]+){1,2})";
   std::filesystem::path base_folder_;   // The folder that the bag files are in
   std::shared_ptr<SerializationFormatConverterFactoryInterface> converter_factory_{};
-  void get_bag_files(
+  /// Discover bag files in base_folder.
+  /// Returns true if files matched the standard numbered naming convention, or false if fallback
+  /// discovery (all regular non-metadata files) was used.
+  bool get_bag_files(
     const std::filesystem::path & base_folder,
     std::vector<std::filesystem::path> & output);
 
@@ -112,7 +115,8 @@ private:
   void aggregate_metadata(
     const std::vector<std::filesystem::path> & files,
     const std::unique_ptr<rosbag2_cpp::readers::SequentialReader> & bag_reader,
-    const rosbag2_storage::StorageOptions & storage_options);
+    const rosbag2_storage::StorageOptions & storage_options,
+    bool matched_naming_convention);
 
   // Comparison function for std::sort with our filepath convention
   bool compare_relative_file(
