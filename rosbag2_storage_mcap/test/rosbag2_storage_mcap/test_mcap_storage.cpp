@@ -15,6 +15,7 @@
 #include "rclcpp/qos.hpp"
 #include "rclcpp/serialization.hpp"
 #include "rclcpp/serialized_message.hpp"
+#include "rcutils/logging.h"
 #include "rcutils/logging_macros.h"
 #include "rcutils/time.h"
 #include "rcutils/types/uint8_array.h"
@@ -327,4 +328,85 @@ TEST_F(TemporaryDirectoryFixture, can_write_mcap_with_zstd_configured_from_yaml)
     reader->get_all_message_definitions(definitions);
     EXPECT_THAT(definitions, ElementsAreArray({definition}));
   }
+}
+
+namespace
+{
+// Messages logged while a LogCapture exists.
+std::vector<std::string> g_log_messages;
+
+void capture_log(const rcutils_log_location_t *, int, const char *, rcutils_time_point_value_t,
+                 const char * format, va_list * args)
+{
+  char buffer[1024];
+  va_list args_copy;
+  va_copy(args_copy, *args);
+  vsnprintf(buffer, sizeof(buffer), format, args_copy);
+  va_end(args_copy);
+  g_log_messages.emplace_back(buffer);
+}
+
+class LogCapture
+{
+public:
+  LogCapture()
+  {
+    EXPECT_EQ(RCUTILS_RET_OK, rcutils_logging_initialize());
+    previous_handler_ = rcutils_logging_get_output_handler();
+    rcutils_logging_set_output_handler(capture_log);
+    g_log_messages.clear();
+  }
+  ~LogCapture()
+  {
+    rcutils_logging_set_output_handler(previous_handler_);
+  }
+
+  bool contains(const std::string & text) const
+  {
+    for (const auto & message : g_log_messages) {
+      if (message.find(text) != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+private:
+  rcutils_logging_output_handler_t previous_handler_;
+};
+
+std::shared_ptr<rosbag2_storage::storage_interfaces::ReadWriteInterface> open_with_config(
+  const std::filesystem::path & dir, const std::string & config_file)
+{
+  rosbag2_storage::StorageOptions options;
+  options.uri = (dir / "bag").generic_string();
+  options.storage_id = "mcap";
+  options.storage_config_uri = std::string(_TEST_RESOURCES_DIR_PATH) + "/" + config_file;
+  rosbag2_storage::StorageFactory factory;
+  return factory.open_read_write(options);
+}
+}  // namespace
+
+TEST_F(TemporaryDirectoryFixture, storage_config_warns_about_unknown_keys)
+{
+  LogCapture log;
+  auto writer = open_with_config(temporary_dir_path_, "mcap_writer_options_unknown_key.yaml");
+  EXPECT_NE(writer, nullptr);
+  EXPECT_TRUE(log.contains("Ignoring unknown key 'compresion'"));
+}
+
+TEST_F(TemporaryDirectoryFixture, storage_config_with_only_known_keys_does_not_warn)
+{
+  LogCapture log;
+  auto writer = open_with_config(temporary_dir_path_, "mcap_writer_options_zstd.yaml");
+  EXPECT_NE(writer, nullptr);
+  EXPECT_FALSE(log.contains("unknown key"));
+}
+
+TEST_F(TemporaryDirectoryFixture, storage_config_invalid_value_lists_valid_values)
+{
+  LogCapture log;
+  auto writer = open_with_config(temporary_dir_path_, "mcap_writer_options_invalid_value.yaml");
+  EXPECT_EQ(writer, nullptr);
+  EXPECT_TRUE(log.contains("invalid value 'zstd', valid values are: None, Lz4, Zstd"));
 }

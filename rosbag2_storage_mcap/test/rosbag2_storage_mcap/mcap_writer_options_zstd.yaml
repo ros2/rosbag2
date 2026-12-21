@@ -1,4 +1,4 @@
-noCRC: false
+noChunkCRC: false
 noChunking: false
 noMessageIndex: false
 noSummary: false
