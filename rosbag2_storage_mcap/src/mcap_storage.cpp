@@ -313,6 +313,9 @@ static void SetOptionsForPreset(const std::string & preset_profile, McapWriterOp
     options.compression = mcap::Compression::Zstd;
     options.compressionLevel = mcap::CompressionLevel::Slowest;
     options.chunkSize = 4 * 1024 * 1024;
+    // The plugin disables chunk CRCs by default; this preset turns them on so
+    // that a reader can detect a corrupted chunk.
+    options.noChunkCRC = false;
   } else if (preset_profile != "none") {
     throw std::runtime_error(
       "unknown MCAP storage preset profile "

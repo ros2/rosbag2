@@ -76,6 +76,7 @@ if(BUILD_TESTING)
   target_link_libraries(test_mcap_storage
     ament_cmake_ros_core::ament_ros_defaults
     ${PROJECT_NAME}
+    mcap_vendor::mcap
     rosbag2_storage::rosbag2_storage
     rosbag2_test_common::rosbag2_test_common
     std_msgs::std_msgs

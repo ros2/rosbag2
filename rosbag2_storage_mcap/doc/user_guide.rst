@@ -81,9 +81,11 @@ Preset profiles
 
 ``zstd_small``
    ``compression: Zstd``, ``compressionLevel: Slowest``,
-   ``chunkSize: 4194304`` (4 MiB).
+   ``chunkSize: 4194304`` (4 MiB), ``noChunkCRC: false``.
 
    For the smallest files.
+   It also writes a CRC for each chunk, so that a reader can detect a
+   corrupted chunk.
    It needs more CPU, so it is best used with ``ros2 bag convert`` after
    recording.
 

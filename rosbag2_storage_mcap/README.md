@@ -133,7 +133,7 @@ noChunkCRC: true
 
 #### `zstd_small`
 
-Configures the MCAP writer to write 4MB chunks, compressed with zstd using its highest compression ratio. This produces very small bags, but can be resource-intensive to write. This preset is useful when using `ros2 bag convert` as a post-processing step.
+Configures the MCAP writer to write 4MB chunks, compressed with zstd using its highest compression ratio. This produces very small bags, but can be resource-intensive to write. This preset also calculates chunk CRCs, which allow a reader to determine if a chunk is corrupted. This preset is useful when using `ros2 bag convert` as a post-processing step.
 
 Equivalent to this storage configuration:
 
@@ -141,6 +141,7 @@ Equivalent to this storage configuration:
 compression: "Zstd"
 compressionLevel: "Slowest"
 chunkSize: 4194304 # 4 * 1024 * 1024
+noChunkCRC: false
 ```
 
 ### ROS 2 Distro maintenance
