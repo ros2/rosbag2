@@ -7,7 +7,7 @@ This package provides a [storage plugin](https://github.com/ros2/rosbag2#storage
 
 ## ⚠️ Move from `ros-tooling` organization
 
-This package was recently merged into [https://github.com/ros2/rosbag2](ros2/rosbag2) from [https://github.com/ros-tooling/rosbag2_storage_mcap](ros-tooling/rosbag2_storage_mcap).  To view historical pull requests and git history of this package, check [here](https://github.com/ros-tooling/rosbag2_storage_mcap/commits/main).
+This package was recently merged into [ros2/rosbag2](https://github.com/ros2/rosbag2) from [ros-tooling/rosbag2_storage_mcap](https://github.com/ros-tooling/rosbag2_storage_mcap).  To view historical pull requests and git history of this package, check [here](https://github.com/ros-tooling/rosbag2_storage_mcap/commits/main).
 
 
 ## Installation
@@ -21,20 +21,29 @@ $ sudo apt install ros-rolling-rosbag2-storage-mcap
 
 ## Usage
 
-Use MCAP files with regular [`ros2 bag` commands](https://docs.ros.org/en/humble/Tutorials/Beginner-CLI-Tools/Recording-And-Playing-Back-Data/Recording-And-Playing-Back-Data.html) by adding the `--storage mcap` option (abbreviated as `-s mcap`):
+MCAP is the default storage of [`ros2 bag`](https://docs.ros.org/en/rolling/Tutorials/Beginner-CLI-Tools/Recording-And-Playing-Back-Data/Recording-And-Playing-Back-Data.html), so regular commands use it.
+`ros2 bag info` and `ros2 bag play` accept the bag directory or a single `.mcap` file:
 
 ```bash
-$ ros2 bag record -s mcap /topic1 /topic2 ...
+$ ros2 bag record -o my_bag --topics /topic1 /topic2
 
-$ ros2 bag play -s mcap path/to/your_recording.mcap
+$ ros2 bag play path/to/your_recording.mcap
 
-$ ros2 bag info -s mcap path/to/your_recording.mcap
+$ ros2 bag info path/to/your_recording.mcap
 ```
+
+To choose the storage explicitly, use `-s mcap` with `record` and `info`, and `-i <path> mcap` with `play`.
+
+See the [documentation](https://docs.ros.org/en/rolling/p/rosbag2_storage_mcap/) for a user guide and tutorials.
 
 
 ### Writer Configuration
 
-To configure details of the MCAP writer for `ros2 bag record`, use the `--storage-config-file` options to provide a YAML file describing `mcap::McapWriterOptions`. Field descriptions below copied from [McapWriterOptions declaration](https://github.com/foxglove/mcap/blob/main/cpp/mcap/include/mcap/writer.hpp#L18)
+To configure details of the MCAP writer for `ros2 bag record`, use the `--storage-config-file` options to provide a YAML file describing `mcap::McapWriterOptions`. Field descriptions below copied from [McapWriterOptions declaration](https://github.com/foxglove/mcap/blob/main/cpp/mcap/include/mcap/writer.hpp#L18).
+
+The plugin writes chunks of 1 MiB without compression and without chunk CRCs unless you change it (`compression: "None"`, `noChunkCRC: true`).
+Settings from `--storage-preset-profile` are applied first, and the configuration file is applied on top of them.
+Unknown keys are ignored without a warning, and the values are case sensitive.
 
 | Field | Type / Values | Description |
 | ----- | ------------- | ----------- |
@@ -51,6 +60,7 @@ To configure details of the MCAP writer for `ros2 bag record`, use the `--storag
 | forceCompression | bool | By default, Chunks that do not benefit from compression will be written uncompressed. This option can be used to force compression on all Chunks. This option is ignored if `noChunking=true`. |
 | noRepeatedSchemas | bool | Advanced option. |
 | noRepeatedChannels | bool | Advanced option. |
+| noAttachmentIndex | bool | Advanced option. |
 | noMetadataIndex | bool | Advanced option. |
 | noChunkIndex | bool | Advanced option. |
 | noStatistics | bool | Advanced option. |
@@ -72,7 +82,7 @@ forceCompression: false
 ```
 
 ```
-$ ros2 bag record -s mcap -o my_bag --all --storage-config-file mcap_writer_options.yml
+$ ros2 bag record -o my_bag --all --storage-config-file mcap_writer_options.yml
 ```
 
 ### Storage Preset Profiles
@@ -80,20 +90,14 @@ $ ros2 bag record -s mcap -o my_bag --all --storage-config-file mcap_writer_opti
 You can also use one of the preset profiles described below, for example:
 
 ```
-$ ros2 bag record -s mcap -o my_bag --all --storage-preset-profile fastwrite
+$ ros2 bag record -o my_bag --all --storage-preset-profile fastwrite
 ```
 
 #### `fastwrite`
 
-Configures the MCAP writer for the highest possible write throughput and lowest resource utilization. This preset does not calculate CRCs for integrity checking, and does not write a message index. This preset profile is useful for resource-constrained robots.
+Configures the MCAP writer for the highest possible write throughput and lowest resource utilization. This preset does not calculate CRCs for integrity checking, and does not write chunks or a message index. This preset profile is useful for resource-constrained robots.
 
-Equivalent to this storage configuration:
-```yaml
-noChunking: true
-noSummaryCRC: true
-```
-
-Using MCAPs written with `fastwrite` as a long-term storage format is not recommended. Some features will not work when reading MCAP files without a message index, such as reading messages from a subset of topics or seeking. When recording MCAPs on your robot with `fastwrite`, it is a good idea to post-process these files afterwards, to restore the message index and also save storage space:
+Using MCAPs written with `fastwrite` as a long-term storage format is not recommended. Without a message index, readers have to go through the whole file and read the messages in the order they were written, for example to play a subset of topics or to seek. When recording MCAPs on your robot with `fastwrite`, it is a good idea to post-process these files afterwards, to restore the message index and also save storage space:
 
 ```bash
 # Using the MCAP CLI https://github.com/foxglove/mcap/tree/main/go/cli/mcap
@@ -104,6 +108,7 @@ output_bags:
   - uri: compressed
     storage_id: mcap
     storage_preset_profile: zstd_small
+    all_topics: true
 EOF
 $ ros2 bag convert -i fast.mcap -o convert.yaml
 ```
@@ -128,7 +133,7 @@ noChunkCRC: true
 
 #### `zstd_small`
 
-Configures the MCAP writer to write 4MB chunks, compressed with zstd using its highest compression ratio. This produces very small bags, but can be resource-intensive to write. This preset also calculates chunk CRCs, which allow a reader to determine if a chunk is corrupted. This preset is useful when using `ros2 bag convert` as a post-processing step.
+Configures the MCAP writer to write 4MB chunks, compressed with zstd using its highest compression ratio. This produces very small bags, but can be resource-intensive to write. This preset is useful when using `ros2 bag convert` as a post-processing step.
 
 Equivalent to this storage configuration:
 

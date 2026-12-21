@@ -9,6 +9,10 @@
   <maintainer email="ros-tooling@googlegroups.com">ROS Tooling Working Group</maintainer>
   <license>Apache-2.0</license>
 
+  <url type="website">https://docs.ros.org/en/rolling/p/rosbag2_storage_mcap/</url>
+  <url type="repository">https://github.com/ros2/rosbag2</url>
+  <url type="bugtracker">https://github.com/ros2/rosbag2/issues</url>
+
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
   <buildtool_depend>ament_cmake_ros_core</buildtool_depend>
@@ -28,5 +32,6 @@
 
   <export>
     <build_type>ament_cmake</build_type>
+    <rosdoc2>rosdoc2.yaml</rosdoc2>
   </export>
 </package>
