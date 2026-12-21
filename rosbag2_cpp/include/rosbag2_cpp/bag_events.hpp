@@ -162,7 +162,7 @@ public:
    * \brief Add an event callback.
    *
    * \param callback The callback that should be called for the event.
-   * \param event The event, one of the values of the \ref BagEvent enumeration.
+   * \param event The event, one of the values of the BagEvent enumeration.
    */
   template<typename EventCallbackT>
   void add_event_callback(const EventCallbackT & callback, const BagEvent event)
@@ -174,7 +174,7 @@ public:
   /**
    * \brief Check if a callback is registered for the given event.
    *
-   * \param event The event, one of the values of the \ref BagEvent enumeration.
+   * \param event The event, one of the values of the BagEvent enumeration.
    * \return True if a callback is registered for the event, false otherwise.
    */
   bool has_callback_for_event(const BagEvent event) const
@@ -200,7 +200,7 @@ public:
    *
    * The provided information value is passed to each callback by copy.
    *
-   * \param event The event, one of the values of the \ref BagEvent enumeration.
+   * \param event The event, one of the values of the BagEvent enumeration.
    * \param info The information relevant to the event that has occurred. The type varies by event.
    */
   void execute_callbacks(const BagEvent event, BagEventCallbackBase::InfoPtr info)

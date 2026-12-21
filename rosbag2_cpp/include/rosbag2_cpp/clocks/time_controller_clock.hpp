@@ -46,7 +46,7 @@ public:
    *   Used to control for unit testing, or for specialized needs
    * \param sleep_time_while_paused: Amount of time to sleep in `sleep_until` when the clock
    *   is paused. Allows the caller to spin at a defined rate while receiving `false`
-   * \param paused: Start the clock paused
+   * \param start_paused: Start the clock paused
    */
   ROSBAG2_CPP_PUBLIC
   TimeControllerClock(
