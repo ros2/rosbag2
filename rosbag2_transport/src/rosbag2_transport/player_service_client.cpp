@@ -226,12 +226,21 @@ bool PlayerServiceClientManager::register_request_future(
   if (!request_future_queue_is_full()) {
     auto emplace_result = request_futures_list_.emplace(
       std::chrono::steady_clock::now(),
-      std::make_pair(std::move(future_and_request_id_shared_ptr), client));
-    return emplace_result.second;
+      std::make_pair(future_and_request_id_shared_ptr, client));
+    if (emplace_result.second) {
+      return true;
+    }
   } else {
     ROSBAG2_TRANSPORT_LOG_WARN(
       "Client request queue is full. "
       "Please consider increasing the length of the queue.");
+  }
+
+  // The request has already been sent. It isn't tracked here, so the cleanup helpers will never
+  // remove it from the client.
+  auto shared_client = client.lock();
+  if (shared_client) {
+    shared_client->remove_pending_request(future_and_request_id_shared_ptr->request_id);
   }
   return false;
 }

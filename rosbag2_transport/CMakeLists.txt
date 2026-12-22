@@ -693,6 +693,7 @@ if(BUILD_TESTING)
     rcutils::rcutils
     rmw::rmw
     rosbag2_cpp::rosbag2_cpp
+    test_msgs::test_msgs
   )
 
   ament_add_gmock(test_readers_manager test/rosbag2_transport/test_readers_manager.cpp)

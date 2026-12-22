@@ -23,7 +23,9 @@
 #include <utility>
 
 #include "rclcpp/generic_client.hpp"
+#include "rclcpp/rclcpp.hpp"
 #include "rosbag2_transport/player_service_client.hpp"
+#include "test_msgs/srv/basic_types.hpp"
 
 using namespace std::chrono_literals;
 using rosbag2_transport::PlayerServiceClientManager;
@@ -112,4 +114,29 @@ TEST(TestPlayerServiceClientManager, queue_cleanup_drops_every_timed_out_request
   EXPECT_FALSE(manager->request_future_queue_is_full());
   // Nothing is left to wait for, including the newest timed out request.
   EXPECT_TRUE(manager->wait_for_sent_requests_to_finish(nullptr, 10ms));
+}
+
+TEST(TestPlayerServiceClientManager, rejected_request_is_removed_from_client)
+{
+  rclcpp::init(0, nullptr);
+  {
+    auto node = std::make_shared<rclcpp::Node>("test_player_service_client_manager");
+    // There is no server for this service, so the requests stay pending in the client.
+    auto client = node->create_generic_client("no_server", "test_msgs/srv/BasicTypes");
+    auto manager = std::make_shared<PlayerServiceClientManager>(30s, 1);
+    test_msgs::srv::BasicTypes::Request request;
+
+    auto tracked = client->async_send_request(&request);
+    const int64_t tracked_id = tracked.request_id;
+    EXPECT_TRUE(manager->register_request_future(std::move(tracked), client));
+
+    auto rejected = client->async_send_request(&request);
+    const int64_t rejected_id = rejected.request_id;
+    EXPECT_FALSE(manager->register_request_future(std::move(rejected), client));
+
+    // remove_pending_request() returns false if the client no longer has the request.
+    EXPECT_FALSE(client->remove_pending_request(rejected_id));
+    EXPECT_TRUE(client->remove_pending_request(tracked_id));
+  }
+  rclcpp::shutdown();
 }
