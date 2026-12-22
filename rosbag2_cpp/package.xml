@@ -15,6 +15,7 @@
 
   <depend>ament_index_cpp</depend>
   <depend>pluginlib</depend>
+  <depend>rcl</depend>
   <depend>rclcpp</depend>
   <depend>rcpputils</depend>
   <depend>rcutils</depend>
@@ -25,6 +26,7 @@
   <depend>rosidl_runtime_cpp</depend>
   <depend>rosidl_typesupport_cpp</depend>
   <depend>rosidl_typesupport_introspection_cpp</depend>
+  <depend>service_msgs</depend>
 
   <test_depend>action_msgs</test_depend>
   <test_depend>ament_cmake_gmock</test_depend>

@@ -27,7 +27,6 @@
 #include <utility>
 #include <vector>
 
-#include "keyboard_handler/keyboard_handler.hpp"
 #include "rosbag2_storage/storage_options.hpp"
 #include "rosbag2_storage/yaml.hpp"
 #include "rosbag2_transport/bag_rewrite.hpp"
