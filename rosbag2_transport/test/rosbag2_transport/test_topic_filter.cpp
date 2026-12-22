@@ -205,6 +205,42 @@ TEST_F(TestTopicFilter, filter_topics_with_known_type_valid) {
   ASSERT_EQ(3u, filtered_topics.size());
 }
 
+TEST_F(TestTopicFilter, filter_topics_with_missing_type_in_known_package) {
+  // test_msgs can be found, but it does not contain the DoesNotExist types
+  std::map<std::string, std::vector<std::string>> topics_and_types {
+    {"/known_topic", {"test_msgs/msg/BasicTypes"}},
+    {"/known_service/_service_event", {"test_msgs/srv/BasicTypes_Event"}},
+    {"/known_action/_action/send_goal/_service_event",
+      {"test_msgs/action/Fibonacci_SendGoal_Event"}},
+    {"/known_action/_action/get_result/_service_event",
+      {"test_msgs/action/Fibonacci_GetResult_Event"}},
+    {"/known_action/_action/cancel_goal/_service_event", {"action_msgs/srv/CancelGoal_Event"}},
+    {"/known_action/_action/feedback", {"test_msgs/action/Fibonacci_FeedbackMessage"}},
+    {"/known_action/_action/status", {"action_msgs/msg/GoalStatusArray"}},
+    {"/missing_topic", {"test_msgs/msg/DoesNotExist"}},
+    {"/missing_service/_service_event", {"test_msgs/srv/DoesNotExist_Event"}},
+    {"/missing_action/_action/feedback", {"test_msgs/action/DoesNotExist_FeedbackMessage"}},
+  };
+  rosbag2_transport::RecordOptions record_options;
+  record_options.all_topics = true;
+  record_options.all_services = true;
+  record_options.all_actions = true;
+  rosbag2_transport::TopicFilter filter{record_options, nullptr};
+
+  testing::internal::CaptureStderr();
+  auto filtered_topics = filter.filter_topics(topics_and_types);
+  std::string output = testing::internal::GetCapturedStderr();
+
+  EXPECT_THAT(filtered_topics, SizeIs(7));
+  for (const auto & [topic_name, topic_types] : topics_and_types) {
+    const bool is_known = topic_name.rfind("/known_", 0) == 0;
+    EXPECT_EQ(filtered_topics.count(topic_name), is_known ? 1u : 0u) << topic_name;
+    const std::string warning =
+      "Topic '" + topic_name + "' has unknown type '" + topic_types[0] + "'";
+    EXPECT_EQ(output.find(warning) == std::string::npos, is_known) << topic_name;
+  }
+}
+
 TEST_F(TestTopicFilter, filter_topics) {
   std::map<std::string, std::vector<std::string>> topics_and_types {
     {"topic/a", {"type_a"}},
