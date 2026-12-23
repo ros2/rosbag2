@@ -2,8 +2,8 @@
 Changelog for package rosbag2_interfaces
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.33.6 (2026-12-23)
+-------------------
 * Remove ADD_LINTER_TESTS from generated-code lint on interface packages (`#2539 <https://github.com/ros2/rosbag2/issues/2539>`_) (`#2624 <https://github.com/ros2/rosbag2/issues/2624>`_)
   rosidl_generate_interfaces(... ADD_LINTER_TESTS) makes the generator
   lint its own generated C/C++/Python message bindings (cpplint,
