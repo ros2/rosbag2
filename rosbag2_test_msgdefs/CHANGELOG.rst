@@ -2,6 +2,26 @@
 Changelog for package rosbag2_test_msgdefs
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Remove ADD_LINTER_TESTS from generated-code lint on interface packages (`#2539 <https://github.com/ros2/rosbag2/issues/2539>`_) (`#2624 <https://github.com/ros2/rosbag2/issues/2624>`_)
+  rosidl_generate_interfaces(... ADD_LINTER_TESTS) makes the generator
+  lint its own generated C/C++/Python message bindings (cpplint,
+  cppcheck, uncrustify, mypy) as part of every colcon test run of this
+  package. That check belongs to the generator test suite
+  (ros2/rosidl rosidl_generator_tests), which exists to catch style
+  regressions in the generator itself - it is not actionable from an
+  interface package, since any failure here is a rosidl bug, not
+  something this package can fix.
+  On CI dashboards this shows up as a large, mostly-fixed chunk of test
+  wall-clock time spent relinting generated code on every build,
+  disproportionately so on Windows where each lint invocation is a
+  separate subprocess spawn. See
+  https://github.com/mjcarroll/ros-project-management/issues/19 for the
+  measurements.
+  (cherry picked from commit 910c07f37e483e16f94e593e0a1609919f718286)
+* Contributors: Michael Carroll
+
 0.33.5 (2026-12-07)
 -------------------
 

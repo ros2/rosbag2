@@ -2,6 +2,15 @@
 Changelog for package rosbag2_transport
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Fix discovery stopping with mixed topic selectors (`#2450 <https://github.com/ros2/rosbag2/issues/2450>`_) (`#2597 <https://github.com/ros2/rosbag2/issues/2597>`_)
+  Only stop discovery after explicit topics are subscribed when no other inclusive selector can discover additional topics later.
+  Add a regression test that introduces an explicitly requested topic after a regex-matched topic has already been subscribed.
+  (cherry picked from commit c3a8b18f1b9dfe1b9e0d627a25b20e38400ed7f3)
+  Co-authored-by: Old-Ding <35417409+Old-Ding@users.noreply.github.com>
+* Contributors: mergify[bot]
+
 0.33.5 (2026-12-07)
 -------------------
 
