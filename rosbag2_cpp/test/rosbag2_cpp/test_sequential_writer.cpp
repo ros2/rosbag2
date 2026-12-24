@@ -1672,3 +1672,18 @@ INSTANTIATE_TEST_SUITE_P(
   ParametrizedTemporaryDirectoryFixture,
   ValuesIn(rosbag2_test_common::kTestedStorageIDs)
 );
+
+TEST_F(SequentialWriterTest, empty_bag_has_zero_starting_time) {
+  auto sequential_writer = std::make_unique<rosbag2_cpp::writers::SequentialWriter>(
+    std::move(storage_factory_), converter_factory_, std::move(metadata_io_));
+  writer_ = std::make_unique<rosbag2_cpp::Writer>(std::move(sequential_writer));
+
+  std::string rmw_format = "rmw_format";
+  writer_->open(storage_options_, {rmw_format, rmw_format});
+  writer_->close();
+
+  EXPECT_EQ(fake_metadata_.message_count, 0u);
+  EXPECT_EQ(
+    fake_metadata_.starting_time,
+    std::chrono::time_point<std::chrono::high_resolution_clock>{});
+}
