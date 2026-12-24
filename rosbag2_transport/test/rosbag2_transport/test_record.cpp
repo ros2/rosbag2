@@ -17,12 +17,16 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <ostream>
 #include <string>
 #include <unordered_map>
@@ -36,7 +40,9 @@
 #include "rclcpp/node.hpp"
 #include "rclcpp/qos.hpp"
 #include "rclcpp/utilities.hpp"
+#include "rcpputils/filesystem_helper.hpp"
 #include "rcpputils/scope_exit.hpp"
+#include "rcutils/logging.h"
 #include "rcutils/time.h"
 #include "rmw/time.h"
 #include "rmw/types.h"
@@ -55,6 +61,7 @@
 #include "test_msgs/msg/strings.hpp"
 
 #include "rosbag2_storage/message_definition.hpp"
+#include "rosbag2_storage/metadata_io.hpp"
 #include "rosbag2_storage/qos.hpp"
 #include "record_integration_fixture.hpp"
 #include "rosbag2_storage/serialized_bag_message.hpp"
@@ -1082,4 +1089,322 @@ TEST_F(RecordIntegrationTestFixture, on_messages_lost_in_transport_updates_stati
   EXPECT_EQ(recorder->get_total_num_messages_lost_in_transport(), 4u);
 
   recorder->stop();
+}
+
+TEST_F(TemporaryDirectoryFixture, record_applies_updated_exclude_regex_between_recordings)
+{
+  rclcpp::init(0, nullptr);
+  auto cleanup_rclcpp = rcpputils::make_scope_exit([&]() {rclcpp::shutdown();});
+
+  const std::string topic_a = "/re_record_topic_a";
+  const std::string topic_b = "/re_record_topic_b";
+  auto pub_node = std::make_shared<rclcpp::Node>("re_record_publisher_node");
+  auto pub_a = pub_node->create_publisher<test_msgs::msg::Strings>(topic_a, 10);
+  auto pub_b = pub_node->create_publisher<test_msgs::msg::Strings>(topic_b, 10);
+
+  std::atomic<bool> keep_publishing{true};
+  std::thread pub_thread([&]() {
+      test_msgs::msg::Strings msg;
+      msg.string_value = "payload";
+      while (keep_publishing.load()) {
+        pub_a->publish(msg);
+        pub_b->publish(msg);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      }
+    });
+  auto cleanup_pub = rcpputils::make_scope_exit([&]() {
+        keep_publishing.store(false);
+        if (pub_thread.joinable()) {
+          pub_thread.join();
+        }
+    });
+
+  const auto bag_1 = (fs::path(temporary_dir_path_) / "bag_all_1").generic_string();
+  const auto bag_2 = (fs::path(temporary_dir_path_) / "bag_excluded_2").generic_string();
+  const auto bag_3 = (fs::path(temporary_dir_path_) / "bag_restored_3").generic_string();
+
+  rosbag2_storage::StorageOptions storage_options{};
+  storage_options.uri = bag_1;
+
+  rosbag2_transport::RecordOptions record_options{};
+  record_options.all_topics = true;
+  record_options.topic_polling_interval = std::chrono::milliseconds(20);
+  record_options.disable_keyboard_controls = true;
+
+  auto writer = rosbag2_transport::ReaderWriterFactory::make_writer(record_options);
+  auto recorder = std::make_shared<MockRecorder>(
+    std::move(writer), storage_options, record_options);
+
+  rclcpp::executors::SingleThreadedExecutor exec;
+  exec.add_node(recorder);
+  exec.add_node(pub_node);
+  std::thread spin_thread([&]() {exec.spin();});
+  auto cleanup_spin = rcpputils::make_scope_exit([&]() {
+        exec.cancel();
+        if (spin_thread.joinable()) {
+          spin_thread.join();
+        }
+    });
+
+  auto has_subscribed = [&recorder](const std::string & target) {
+      const auto topics = recorder->get_subscribed_topics();
+      return std::find(topics.begin(), topics.end(), target) != topics.end();
+    };
+
+  // Recording 1: record all topics (both topic_a and topic_b).
+  recorder->record();
+  ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+      [&]() {return has_subscribed(topic_a) && has_subscribed(topic_b);},
+      std::chrono::seconds(5)));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  recorder->stop();
+
+  // Recording 2: exclude topic_b via mutated get_record_options().exclude_regex.
+  recorder->get_storage_options().uri = bag_2;
+  recorder->get_record_options().exclude_regex = "^" + topic_b + "$";
+  recorder->record();
+  ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+      [&]() {return has_subscribed(topic_a);},
+      std::chrono::seconds(5)));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_FALSE(has_subscribed(topic_b));
+  recorder->stop();
+
+  // Recording 3: clear exclude_regex and verify topic_b is recorded again.
+  recorder->get_storage_options().uri = bag_3;
+  recorder->get_record_options().exclude_regex.clear();
+  recorder->record();
+  ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+      [&]() {return has_subscribed(topic_a) && has_subscribed(topic_b);},
+      std::chrono::seconds(5)));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  recorder->stop();
+
+  rosbag2_storage::MetadataIo metadata_io;
+  auto bag_topics = [&metadata_io](const std::string & uri) {
+      const auto metadata = metadata_io.read_metadata(uri);
+      std::vector<std::string> names;
+      for (const auto & info : metadata.topics_with_message_count) {
+        names.push_back(info.topic_metadata.name);
+      }
+      return names;
+    };
+
+  const auto topics_1 = bag_topics(bag_1);
+  EXPECT_THAT(topics_1, Contains(topic_a));
+  EXPECT_THAT(topics_1, Contains(topic_b));
+
+  const auto topics_2 = bag_topics(bag_2);
+  EXPECT_THAT(topics_2, Contains(topic_a));
+  EXPECT_THAT(topics_2, Not(Contains(topic_b)));
+
+  const auto topics_3 = bag_topics(bag_3);
+  EXPECT_THAT(topics_3, Contains(topic_a));
+  EXPECT_THAT(topics_3, Contains(topic_b));
+}
+
+TEST_F(
+  RecordIntegrationTestFixture,
+  record_expands_relative_topics_and_updates_qos_overrides_after_static_only_session)
+{
+  const auto temp_dir = fs::path(
+    rcpputils::fs::create_temporary_directory("tmp_2664_static_", fs::temp_directory_path())
+    .string());
+  auto cleanup_dir = rcpputils::make_scope_exit([&temp_dir]() {
+        std::error_code ec;
+        fs::remove_all(temp_dir, ec);
+    });
+  const std::string static_yaml = (temp_dir / "static_session1.yaml").generic_string();
+  {
+    std::ofstream out(static_yaml);
+    out << "static_topics_and_types_list:\n"
+        << "  - [\"/static_only_topic\", \"test_msgs/msg/Strings\"]\n";
+  }
+
+  rosbag2_transport::RecordOptions record_options{};
+  record_options.static_topics_uri = static_yaml;
+  record_options.topic_polling_interval = std::chrono::milliseconds(20);
+  record_options.disable_keyboard_controls = true;
+
+  auto recorder = std::make_shared<MockRecorder>(
+    std::move(writer_), storage_options_, record_options);
+
+  // Session 1: static topics only -> discovery stays off for this session without mutating option.
+  recorder->record();
+  EXPECT_FALSE(recorder->is_discovery_running());
+  EXPECT_FALSE(recorder->get_record_options().is_discovery_disabled);
+  recorder->stop();
+
+  // Session 2: clear static_topics_uri, set relative topic name and QoS override.
+  const std::string relative_topic = "mutated_relative_topic";
+  const std::string expanded_topic = "/mutated_relative_topic";
+  recorder->get_record_options().static_topics_uri.clear();
+  recorder->get_record_options().topics = {relative_topic};
+  recorder->get_record_options().topic_qos_profile_overrides = {
+    {relative_topic, rclcpp::QoS(rclcpp::KeepLast(5)).best_effort().durability_volatile()}
+  };
+
+  recorder->record();
+  auto cleanup_stop = rcpputils::make_scope_exit([&]() {recorder->stop();});
+  EXPECT_TRUE(recorder->get_static_topics().empty());
+  EXPECT_THAT(recorder->get_record_options().topics, ElementsAre(expanded_topic));
+
+  rosbag2_test_common::PublicationManager pub_manager;
+  pub_manager.setup_publisher(expanded_topic, get_messages_strings()[0], 2);
+  ASSERT_TRUE(pub_manager.wait_for_matched(expanded_topic.c_str()));
+
+  ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+      [&]() {
+        const auto topics = recorder->get_subscribed_topics();
+        return std::find(topics.begin(), topics.end(), expanded_topic) != topics.end();
+      },
+      std::chrono::seconds(5)));
+
+  const auto & sub = recorder->subscriptions().at(expanded_topic);
+  EXPECT_EQ(
+    sub->get_actual_qos().get_rmw_qos_profile().reliability,
+    RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT);
+}
+
+TEST_F(
+  RecordIntegrationTestFixture,
+  record_joins_prestarted_discovery_and_fails_closed_on_invalid_mutated_options)
+{
+  const std::string topic_a = "/prestart_topic_a";
+  const std::string topic_b = "/prestart_topic_b";
+
+  rosbag2_test_common::PublicationManager pub_manager;
+  pub_manager.setup_publisher(topic_a, get_messages_strings()[0], 2);
+  pub_manager.setup_publisher(topic_b, get_messages_strings()[0], 2);
+
+  rosbag2_transport::RecordOptions record_options{};
+  record_options.topics = {topic_a};
+  record_options.topic_polling_interval = std::chrono::milliseconds(10);
+  record_options.disable_keyboard_controls = true;
+
+  auto recorder = std::make_shared<MockRecorder>(
+    std::move(writer_), storage_options_, record_options);
+
+  // Start discovery manually before record(), then mutate options before calling record().
+  recorder->start_discovery();
+  ASSERT_TRUE(recorder->is_discovery_running());
+  recorder->get_record_options().topics = {topic_b};
+
+  recorder->record();
+  ASSERT_TRUE(pub_manager.wait_for_matched(topic_b.c_str()));
+  EXPECT_THAT(recorder->get_subscribed_topics(), ElementsAre(topic_b));
+
+  // Double record() while active must be dismissed without altering active subscriptions.
+  recorder->get_record_options().topics = {topic_a};
+  recorder->record();
+  EXPECT_THAT(recorder->get_subscribed_topics(), ElementsAre(topic_b));
+  recorder->stop();
+
+  // Invalid mutated option combination must fail closed before opening writer.
+  const auto temp_dir = fs::path(
+    rcpputils::fs::create_temporary_directory("tmp_2664_invalid_", fs::temp_directory_path())
+    .string());
+  auto cleanup_dir = rcpputils::make_scope_exit([&temp_dir]() {
+        std::error_code ec;
+        fs::remove_all(temp_dir, ec);
+    });
+  const auto invalid_bag = (temp_dir / "should_not_open").generic_string();
+  const auto prev_uri = recorder->get_storage_options().uri;
+  recorder->get_record_options().use_sim_time = true;
+  recorder->get_record_options().is_discovery_disabled = true;
+  EXPECT_THROW(recorder->record(invalid_bag), std::runtime_error);
+  EXPECT_EQ(recorder->get_storage_options().uri, prev_uri);
+  EXPECT_FALSE(fs::exists(invalid_bag));
+}
+
+TEST_F(
+  RecordIntegrationTestFixture,
+  record_logs_unknown_type_warning_once_per_recording_session)
+{
+  const auto temp_dir = fs::path(
+    rcpputils::fs::create_temporary_directory("tmp_2664_warn_", fs::temp_directory_path())
+    .string());
+  auto cleanup_dir = rcpputils::make_scope_exit([&temp_dir]() {
+        std::error_code ec;
+        fs::remove_all(temp_dir, ec);
+    });
+  const std::string static_yaml = (temp_dir / "unknown_type_static.yaml").generic_string();
+  {
+    std::ofstream out(static_yaml);
+    out << "static_topics_and_types_list:\n"
+        << "  - [\"/unknown_type_topic\", \"nonexistent_pkg_2664/msg/Unknown\"]\n";
+  }
+
+  static std::mutex log_mutex;
+  static size_t unknown_type_warnings = 0;
+  static rcutils_logging_output_handler_t previous_handler = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(log_mutex);
+    unknown_type_warnings = 0;
+    previous_handler = rcutils_logging_get_output_handler();
+  }
+  rcutils_logging_set_output_handler(
+    [](
+      const rcutils_log_location_t * location,
+      int severity, const char * name, rcutils_time_point_value_t timestamp,
+      const char * format, va_list * args) -> void
+    {
+      char buffer[1024];
+      va_list args_copy;
+      va_copy(args_copy, *args);
+      vsnprintf(buffer, sizeof(buffer), format, args_copy);
+      va_end(args_copy);
+      std::string msg(buffer);
+      {
+        std::lock_guard<std::mutex> lock(log_mutex);
+        if (msg.find("nonexistent_pkg_2664/msg/Unknown") != std::string::npos &&
+        msg.find("has unknown type") != std::string::npos)
+        {
+          ++unknown_type_warnings;
+        }
+      }
+      if (previous_handler != nullptr) {
+        previous_handler(location, severity, name, timestamp, format, args);
+      }
+    });
+  auto restore_logger = rcpputils::make_scope_exit([&]() {
+        rcutils_logging_set_output_handler(previous_handler);
+    });
+
+  rosbag2_transport::RecordOptions record_options{};
+  record_options.all_topics = true;
+  record_options.static_topics_uri = static_yaml;
+  record_options.topic_polling_interval = std::chrono::milliseconds(10);
+  record_options.disable_keyboard_controls = true;
+
+  auto recorder = std::make_shared<MockRecorder>(
+    std::move(writer_), storage_options_, record_options);
+
+  // Recording 1: trigger multiple graph discovery updates; warning must appear only once.
+  recorder->record();
+  auto helper_node = std::make_shared<rclcpp::Node>("graph_churn_helper");
+  for (int i = 0; i < 3; ++i) {
+    auto pub = helper_node->create_publisher<test_msgs::msg::Strings>(
+      "/churn_topic_" + std::to_string(i), 10);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  }
+  recorder->stop();
+
+  {
+    std::lock_guard<std::mutex> lock(log_mutex);
+    EXPECT_EQ(unknown_type_warnings, 1u);
+  }
+
+  // Recording 2: excluding /unknown_type_topic suppresses the unknown-type check completely.
+  recorder->get_record_options().exclude_regex = "^/unknown_type_topic$";
+  recorder->record();
+  auto extra_pub = helper_node->create_publisher<test_msgs::msg::Strings>("/churn_topic_after", 10);
+  (void)extra_pub;
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  recorder->stop();
+
+  {
+    std::lock_guard<std::mutex> lock(log_mutex);
+    EXPECT_EQ(unknown_type_warnings, 1u);
+  }
 }

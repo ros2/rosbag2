@@ -512,6 +512,9 @@ private:
   /// \brief Attempt an immediate split of the bag file.
   void attempt_immediate_bag_split(SplitBagFileCallbackResponse & response);
 
+  /// \brief Normalize, expand, and apply current record_options_ and recreate topic_filter_.
+  void apply_record_options();
+
   rclcpp::Node * node;
   std::unique_ptr<TopicFilter> topic_filter_;
   rclcpp::Event::SharedPtr discovery_graph_event_;
@@ -536,6 +539,10 @@ private:
   mutable std::mutex subscriptions_mutex_;
   /// Fully qualified names from record_options_.buffer_aware_topics.
   std::unordered_set<std::string> buffer_aware_topics_;
+  /// Topic metadata registered with writer_ via subscribe_topic() for the active session.
+  std::unordered_map<std::string, rosbag2_storage::TopicMetadata> subscribed_topics_metadata_;
+  /// Last static_topics_uri loaded into static_topics_.
+  std::string loaded_static_topics_uri_;
   std::atomic<bool> discovery_running_ = false;
   std::atomic_uchar paused_ = 0;
   std::atomic<bool> in_recording_ = false;
@@ -655,30 +662,8 @@ RecorderImpl::RecorderImpl(
   event_notifier_(std::make_unique<RecorderEventNotifier>(node, record_options)),
   action_task_runner_(node)
 {
-  event_notifier_->set_messages_lost_statistics_max_publishing_rate(
-    record_options.statistics_max_publishing_rate);
+  apply_record_options();
 
-  if (record_options_.use_sim_time && record_options_.is_discovery_disabled) {
-    throw std::runtime_error(
-            "use_sim_time and is_discovery_disabled both set, but are incompatible settings. "
-            "The /clock topic needs to be discovered to record with sim time.");
-  }
-  // Every later use of the backend string relies on this normalized form.
-  record_options_.acceptable_buffer_backends =
-    normalize_acceptable_buffer_backends(record_options_.acceptable_buffer_backends);
-  validate_acceptable_buffer_backends(record_options_.acceptable_buffer_backends);
-  if (!record_options_.buffer_aware_topics.empty()) {
-    if (record_options_.acceptable_buffer_backends == "cpu") {
-      throw std::invalid_argument(
-              "buffer_aware_topics requires acceptable_buffer_backends to name a backend other "
-              "than 'cpu'.");
-    }
-    for (const auto & topic : record_options_.buffer_aware_topics) {
-      buffer_aware_topics_.insert(
-        rclcpp::expand_topic_or_service_name(
-          topic, node->get_name(), node->get_namespace(), false));
-    }
-  }
   if (!record_options_.disable_keyboard_controls) {
     std::string key_str = enum_key_code_to_str(Recorder::kPauseResumeToggleKey);
     toggle_paused_key_callback_handle_ =
@@ -692,62 +677,86 @@ RecorderImpl::RecorderImpl(
       "Press " << key_str << " for pausing/resuming");
   }
 
-  read_static_topics();
-  for (auto & [topic_name, _] : static_topics_) {
-    topic_name = rclcpp::expand_topic_or_service_name(
-      topic_name, node->get_name(),
-      node->get_namespace(), false);
+  action_task_runner_.start();
+  create_control_services();
+}
+
+void RecorderImpl::apply_record_options()
+{
+  event_notifier_->set_messages_lost_statistics_max_publishing_rate(
+    record_options_.statistics_max_publishing_rate);
+
+  if (record_options_.use_sim_time && record_options_.is_discovery_disabled) {
+    throw std::runtime_error(
+            "use_sim_time and is_discovery_disabled both set, but are incompatible settings. "
+            "The /clock topic needs to be discovered to record with sim time.");
+  }
+  // Every later use of the backend string relies on this normalized form.
+  record_options_.acceptable_buffer_backends =
+    normalize_acceptable_buffer_backends(record_options_.acceptable_buffer_backends);
+  validate_acceptable_buffer_backends(record_options_.acceptable_buffer_backends);
+  buffer_aware_topics_.clear();
+  if (!record_options_.buffer_aware_topics.empty()) {
+    if (record_options_.acceptable_buffer_backends == "cpu") {
+      throw std::invalid_argument(
+              "buffer_aware_topics requires acceptable_buffer_backends to name a backend other "
+              "than 'cpu'.");
+    }
+    for (const auto & topic : record_options_.buffer_aware_topics) {
+      buffer_aware_topics_.insert(
+        rclcpp::expand_topic_or_service_name(
+          topic, node->get_name(), node->get_namespace(), false));
+    }
   }
 
+  if (record_options_.static_topics_uri != loaded_static_topics_uri_) {
+    read_static_topics();
+  }
+
+  auto expand_name = [this](const std::string & name) {
+      return rclcpp::expand_topic_or_service_name(
+        name, node->get_name(), node->get_namespace(), false);
+    };
+
   for (auto & topic : record_options_.topics) {
-    topic = rclcpp::expand_topic_or_service_name(
-      topic, node->get_name(),
-      node->get_namespace(), false);
+    topic = expand_name(topic);
   }
 
   for (auto & exclude_topic : record_options_.exclude_topics) {
-    exclude_topic = rclcpp::expand_topic_or_service_name(
-      exclude_topic, node->get_name(),
-      node->get_namespace(), false);
+    exclude_topic = expand_name(exclude_topic);
   }
 
   std::unordered_map<std::string, size_t> expanded_repeat_transient_local_messages;
   for (const auto & [topic_name, depth] : record_options_.repeat_transient_local_messages) {
-    auto expanded_topic_name = rclcpp::expand_topic_or_service_name(
-      topic_name, node->get_name(),
-      node->get_namespace(), false);
-    expanded_repeat_transient_local_messages[expanded_topic_name] = depth;
+    expanded_repeat_transient_local_messages[expand_name(topic_name)] = depth;
   }
   record_options_.repeat_transient_local_messages =
     std::move(expanded_repeat_transient_local_messages);
 
   for (auto & service : record_options_.services) {
-    service = rclcpp::expand_topic_or_service_name(
-      service, node->get_name(),
-      node->get_namespace(), false);
+    service = expand_name(service);
   }
 
   for (auto & exclude_service_event_topic : record_options_.exclude_service_events) {
-    exclude_service_event_topic = rclcpp::expand_topic_or_service_name(
-      exclude_service_event_topic, node->get_name(),
-      node->get_namespace(), false);
+    exclude_service_event_topic = expand_name(exclude_service_event_topic);
+  }
+
+  for (auto & action : record_options_.actions) {
+    action = expand_name(action);
+  }
+
+  for (auto & exclude_action : record_options_.exclude_actions) {
+    exclude_action = expand_name(exclude_action);
   }
 
   // Expand topic names for overriding qos profiles
+  topic_qos_profile_overrides_.clear();
   for (const auto & [topic_name, qos] : record_options_.topic_qos_profile_overrides) {
-    auto expanded_topic_name =
-      rclcpp::expand_topic_or_service_name(topic_name,
-                                           node->get_name(),
-                                           node->get_namespace(),
-                                           false);
-    topic_qos_profile_overrides_.emplace(expanded_topic_name, qos);
+    topic_qos_profile_overrides_.emplace(expand_name(topic_name), qos);
   }
 
-  topic_filter_ = std::make_unique<TopicFilter>(record_options, node->get_node_graph_interface(),
-      false, static_topics_);
-
-  action_task_runner_.start();
-  create_control_services();
+  topic_filter_ = std::make_unique<TopicFilter>(
+    record_options_, node->get_node_graph_interface(), false, static_topics_);
 }
 
 RecorderImpl::~RecorderImpl()
@@ -770,17 +779,27 @@ void RecorderImpl::stop()
   }
 
   stop_discovery();
+  std::vector<rosbag2_storage::TopicMetadata> topics_to_remove;
   {
     // Explicitly disable all subscription's callbacks to avoid UB and receiving new messages on
     // deleted subscriptions. Note: The callbacks propagated to the executor and may still be in the
     // executor's queue, but they will no longer be called after this point.
     std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
-    for (auto & [_, subscription] : subscriptions_) {
+    topics_to_remove.reserve(subscribed_topics_metadata_.size());
+    for (auto & [topic_name, subscription] : subscriptions_) {
       subscription->disable_callbacks();
+      auto meta_it = subscribed_topics_metadata_.find(topic_name);
+      if (meta_it != subscribed_topics_metadata_.end()) {
+        topics_to_remove.push_back(std::move(meta_it->second));
+      }
     }
     subscriptions_.clear();
+    subscribed_topics_metadata_.clear();
   }
   writer_->close();  // Call writer->close() to finalize current bag file and write metadata
+  for (const auto & topic : topics_to_remove) {
+    writer_->remove_topic(topic);
+  }
   {  // Clear pending split request if any
     std::lock_guard<std::mutex> lock(pending_bag_split_request_mutex_);
     pending_bag_split_request_.reset();
@@ -819,6 +838,10 @@ bool RecorderImpl::record(const std::string & uri)
       "Called Recorder::record(uri) while already in recording, dismissing request.");
     return false;
   }
+  if (discovery_running_.load() || discovery_future_.valid()) {
+    stop_discovery();
+  }
+  apply_record_options();
   if (!uri.empty()) {
     storage_options_.uri = uri;
   }
@@ -840,6 +863,7 @@ bool RecorderImpl::record(const std::string & uri)
 
   event_notifier_->reset_total_num_messages_lost_in_transport();
   event_notifier_->reset_total_num_messages_lost_in_recorder();
+  topics_warned_about_incompatibility_.clear();
 
   // Check if storage_options.uri already exists and try to add '(n)' postfix
   namespace fs = std::filesystem;
@@ -885,11 +909,10 @@ bool RecorderImpl::record(const std::string & uri)
   }
 
   // Disable discovery if only static topics defined
-  if (!static_topics_.empty() && !has_graph_selectors()) {
-    record_options_.is_discovery_disabled = true;
-  }
+  const bool disable_discovery = record_options_.is_discovery_disabled ||
+    (!static_topics_.empty() && !has_graph_selectors());
 
-  if (!record_options_.is_discovery_disabled) {
+  if (!disable_discovery) {
     start_discovery();
     RCLCPP_INFO(node->get_logger(), "Listening for topics...");
   }
@@ -1904,6 +1927,7 @@ void RecorderImpl::subscribe_topic(const rosbag2_storage::TopicMetadata & topic)
     {
       std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
       subscriptions_.insert({topic.name, subscription});
+      subscribed_topics_metadata_.insert({topic.name, topic});
     }
     std::optional<size_t> repeat_tl_depth =
       record_options_.repeat_transient_local_messages.count(topic.name) > 0 ?
@@ -2231,6 +2255,8 @@ void RecorderImpl::warn_if_new_qos_for_subscribed_topic(const std::string & topi
 
 void RecorderImpl::read_static_topics() noexcept
 {
+  static_topics_.clear();
+  loaded_static_topics_uri_ = record_options_.static_topics_uri;
   if (!record_options_.static_topics_uri.empty()) {
     try {
       RCLCPP_INFO_STREAM(node->get_logger(),
@@ -2247,7 +2273,8 @@ void RecorderImpl::read_static_topics() noexcept
                 "'topic_name, topic_type' pairs");
       }
       for (const auto & bag_node : list_nodes) {
-        const auto topic_name = bag_node[0].as<std::string>();
+        const auto topic_name = rclcpp::expand_topic_or_service_name(
+          bag_node[0].as<std::string>(), node->get_name(), node->get_namespace(), false);
         const auto topic_type = bag_node[1].as<std::string>();
         if (topic_type.empty()) {
           RCLCPP_ERROR_STREAM(node->get_logger(),
