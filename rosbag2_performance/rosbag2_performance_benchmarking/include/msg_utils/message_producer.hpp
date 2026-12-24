@@ -23,11 +23,14 @@
 #include <thread>
 
 #include "helpers.hpp"
+#include "rclcpp/generic_publisher.hpp"
 #include "rclcpp/node.hpp"
-#include "rclcpp/publisher.hpp"
+#include "rclcpp/serialization.hpp"
+#include "rclcpp/serialized_message.hpp"
 #include "rclcpp/utilities.hpp"
 #include "rosbag2_performance_benchmarking/publisher_group_config.hpp"
 #include "rosbag2_performance_benchmarking_msgs/msg/byte_array.hpp"
+#include "rosidl_runtime_cpp/traits.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/point_cloud2.hpp"
 
@@ -36,39 +39,60 @@ namespace msg_utils
 class ProducerBase
 {
 public:
+  virtual ~ProducerBase() = default;
   virtual void produce() = 0;
   virtual void wait_for_matched() = 0;
 };
 
-template<typename T>
-class MessageProducer final : public ProducerBase
+class GenericProducer : public ProducerBase
 {
 public:
-  MessageProducer(rclcpp::Node & node, std::string topic, const PublisherGroupConfig & config);
+  GenericProducer(
+    rclcpp::Node & node, const std::string & topic,
+    const std::string & topic_type, const PublisherGroupConfig & config);
 
   void produce() override;
   void wait_for_matched() override;
 
-private:
-  void resize(size_t size);
+protected:
+  rclcpp::SerializedMessage serialized_msg_;
 
-  T message_;
-  std::shared_ptr<rclcpp::Publisher<T>> publisher_;
+private:
+  std::shared_ptr<rclcpp::GenericPublisher> publisher_;
 };
+
+template<typename T>
+class MessageProducer final : public GenericProducer
+{
+public:
+  MessageProducer(rclcpp::Node & node, std::string topic, const PublisherGroupConfig & config);
+
+private:
+  static void resize(T & message, size_t size);
+};
+
+inline GenericProducer::GenericProducer(
+  rclcpp::Node & node, const std::string & topic,
+  const std::string & topic_type, const PublisherGroupConfig & config)
+: publisher_(node.create_generic_publisher(topic, topic_type, config.qos))
+{
+}
 
 template<typename T>
 MessageProducer<T>::MessageProducer(
   rclcpp::Node & node, std::string topic,
   const PublisherGroupConfig & config)
-: publisher_(node.create_publisher<T>(topic, config.qos))
+: GenericProducer(node, topic, rosidl_generator_traits::name<T>(), config)
 {
+  T message;
   if (config.producer_config.message_size > 0) {
-    resize(config.producer_config.message_size);
+    resize(message, config.producer_config.message_size);
   }
+  rclcpp::Serialization<T> serializer;
+  serializer.serialize_message(&message, &serialized_msg_);
 }
 
-template<typename T>
-void MessageProducer<T>::wait_for_matched()
+inline void GenericProducer::wait_for_matched()
 {
   const double max_subscription_wait_time = 5.0;
   auto start_time = std::chrono::high_resolution_clock::now();
@@ -82,17 +106,16 @@ void MessageProducer<T>::wait_for_matched()
   }
 }
 
-template<typename T>
-void MessageProducer<T>::produce()
+inline void GenericProducer::produce()
 {
   if (!rclcpp::ok()) {
     return;
   }
-  publisher_->publish(message_);
+  publisher_->publish(serialized_msg_);
 }
 
 template<typename T>
-void MessageProducer<T>::resize(size_t size)
+void MessageProducer<T>::resize(T &, size_t size)
 {
   (void)size;
   throw std::runtime_error(
@@ -101,21 +124,24 @@ void MessageProducer<T>::resize(size_t size)
 }
 
 template<>
-void MessageProducer<rosbag2_performance_benchmarking_msgs::msg::ByteArray>::resize(size_t size)
+inline void MessageProducer<rosbag2_performance_benchmarking_msgs::msg::ByteArray>::resize(
+  rosbag2_performance_benchmarking_msgs::msg::ByteArray & message, size_t size)
 {
-  helpers::generate_data(message_, size);
+  helpers::generate_data(message, size);
 }
 
 template<>
-void MessageProducer<sensor_msgs::msg::Image>::resize(size_t size)
+inline void MessageProducer<sensor_msgs::msg::Image>::resize(
+  sensor_msgs::msg::Image & message, size_t size)
 {
-  helpers::generate_data(message_, size);
+  helpers::generate_data(message, size);
 }
 
 template<>
-void MessageProducer<sensor_msgs::msg::PointCloud2>::resize(size_t size)
+inline void MessageProducer<sensor_msgs::msg::PointCloud2>::resize(
+  sensor_msgs::msg::PointCloud2 & message, size_t size)
 {
-  helpers::generate_data(message_, size);
+  helpers::generate_data(message, size);
 }
 
 }  // namespace msg_utils
