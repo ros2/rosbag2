@@ -2,8 +2,8 @@
 Changelog for package rosbag2_transport
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.37.0 (2026-12-24)
+-------------------
 * Adding support for recording rosidl::Buffer backend messages (`#2568 <https://github.com/ros2/rosbag2/issues/2568>`_)
 * Publish /clock until the recorder receives it in test_record_services (`#2643 <https://github.com/ros2/rosbag2/issues/2643>`_)
 * Check the median clock period in test_play_publish_clock (`#2627 <https://github.com/ros2/rosbag2/issues/2627>`_)

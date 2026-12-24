@@ -2,8 +2,8 @@
 Changelog for package rosbag2_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.37.0 (2026-12-24)
+-------------------
 * Run reindexer tests against isolated writable temporary copies (`#2662 <https://github.com/ros2/rosbag2/issues/2662>`_)
 * Adding support for recording rosidl::Buffer backend messages (`#2568 <https://github.com/ros2/rosbag2/issues/2568>`_)
 * Contributors: Atharv Joshi, Yusuf Butt
