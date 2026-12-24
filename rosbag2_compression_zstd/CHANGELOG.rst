@@ -2,6 +2,9 @@
 Changelog for package rosbag2_compression_zstd
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+
 0.36.0 (2026-12-10)
 -------------------
 * Always end the zstd frame in ZstdCompressor::compress_uri (`#2575 <https://github.com/ros2/rosbag2/issues/2575>`_)
