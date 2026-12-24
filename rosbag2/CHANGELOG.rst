@@ -2,6 +2,9 @@
 Changelog for package rosbag2
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.37.0 (2026-12-24)
+-------------------
+
 0.36.0 (2026-12-10)
 -------------------
 * Make Player and Recorder `rosbag2` components, with clean shutdown on Windows (`#2593 <https://github.com/ros2/rosbag2/issues/2593>`_)

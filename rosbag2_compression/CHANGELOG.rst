@@ -2,6 +2,11 @@
 Changelog for package rosbag2_compression
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.37.0 (2026-12-24)
+-------------------
+* Fix race between file compression and circular logging (`#2596 <https://github.com/ros2/rosbag2/issues/2596>`_)
+* Contributors: Chris Lalancette
+
 0.36.0 (2026-12-10)
 -------------------
 * Alphabetize dependencies in package.xml files (`#2581 <https://github.com/ros2/rosbag2/issues/2581>`_)

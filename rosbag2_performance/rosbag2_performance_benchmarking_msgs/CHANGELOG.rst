@@ -2,6 +2,9 @@
 Changelog for package rosbag2_performance_benchmarking_msgs
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.37.0 (2026-12-24)
+-------------------
+
 0.36.0 (2026-12-10)
 -------------------
 * Shorten benchmark message Python typesupport object paths (`#2540 <https://github.com/ros2/rosbag2/issues/2540>`_)

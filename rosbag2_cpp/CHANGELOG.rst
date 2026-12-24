@@ -2,6 +2,12 @@
 Changelog for package rosbag2_cpp
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.37.0 (2026-12-24)
+-------------------
+* Load serialization converter plugins as managed instances (`#2576 <https://github.com/ros2/rosbag2/issues/2576>`_)
+* Fix race between file compression and circular logging (`#2596 <https://github.com/ros2/rosbag2/issues/2596>`_)
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette
+
 0.36.0 (2026-12-10)
 -------------------
 * Use std::filesystem::path overloads from rcpputils (`#2588 <https://github.com/ros2/rosbag2/issues/2588>`_)
