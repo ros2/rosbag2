@@ -24,6 +24,7 @@
 #include <iostream>
 #include <memory>
 #include <ostream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -255,6 +256,315 @@ TEST_F(RecordIntegrationTestFixture, stop_waits_for_topic_discovery_before_clear
   }
   stopping.get();
   EXPECT_THAT(recorder->get_subscribed_topics(), IsEmpty());
+}
+
+namespace
+{
+
+class LifecycleAuditWriter : public MockSequentialWriter
+{
+public:
+  void open(
+    const rosbag2_storage::StorageOptions & storage_options,
+    const rosbag2_cpp::ConverterOptions & converter_options) override
+  {
+    MockSequentialWriter::open(storage_options, converter_options);
+    is_open_.store(true, std::memory_order_release);
+  }
+
+  void close() override
+  {
+    is_open_.store(false, std::memory_order_release);
+    MockSequentialWriter::close();
+  }
+
+  void enable_late_create_pause(
+    const std::string & existing_topic,
+    std::promise<void> * entered,
+    std::shared_future<void> resume)
+  {
+    existing_topic_ = existing_topic;
+    entered_create_ = entered;
+    resume_create_ = std::move(resume);
+    pause_first_late_create_.store(true, std::memory_order_release);
+  }
+
+  void enable_write_pause(
+    std::promise<void> * entered,
+    std::shared_future<void> resume)
+  {
+    entered_write_ = entered;
+    resume_write_ = std::move(resume);
+    write_pause_triggered_.store(false, std::memory_order_release);
+    pause_first_write_.store(true, std::memory_order_release);
+  }
+
+  void create_topic(const rosbag2_storage::TopicMetadata & topic) override
+  {
+    if (!is_open_.load(std::memory_order_acquire)) {
+      create_topic_after_close_count_.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (!existing_topic_.empty() && topic.name != existing_topic_) {
+      late_create_topic_calls_.fetch_add(1, std::memory_order_relaxed);
+      if (pause_first_late_create_.load(std::memory_order_acquire) &&
+        !late_create_triggered_.exchange(true))
+      {
+        entered_create_->set_value();
+        resume_create_.wait();
+      }
+    }
+    MockSequentialWriter::create_topic(topic);
+  }
+
+  void create_topic(
+    const rosbag2_storage::TopicMetadata & topic,
+    const rosbag2_storage::MessageDefinition & message_definition) override
+  {
+    if (!is_open_.load(std::memory_order_acquire)) {
+      create_topic_after_close_count_.fetch_add(1, std::memory_order_relaxed);
+    }
+    MockSequentialWriter::create_topic(topic, message_definition);
+  }
+
+  void write(std::shared_ptr<const rosbag2_storage::SerializedBagMessage> message) override
+  {
+    if (pause_first_write_.load(std::memory_order_acquire) &&
+      !write_pause_triggered_.exchange(true))
+    {
+      entered_write_->set_value();
+      resume_write_.wait();
+    }
+    if (!is_open_.load(std::memory_order_acquire)) {
+      write_after_close_count_.fetch_add(1, std::memory_order_relaxed);
+      throw std::runtime_error("Bag is not open. Call open() before writing.");
+    }
+    MockSequentialWriter::write(std::move(message));
+  }
+
+  size_t create_topic_after_close_count() const
+  {
+    return create_topic_after_close_count_.load(std::memory_order_relaxed);
+  }
+
+  size_t write_after_close_count() const
+  {
+    return write_after_close_count_.load(std::memory_order_relaxed);
+  }
+
+  size_t late_create_topic_calls() const
+  {
+    return late_create_topic_calls_.load(std::memory_order_relaxed);
+  }
+
+private:
+  std::string existing_topic_;
+  std::promise<void> * entered_create_{nullptr};
+  std::shared_future<void> resume_create_;
+  std::promise<void> * entered_write_{nullptr};
+  std::shared_future<void> resume_write_;
+  std::atomic<bool> is_open_{false};
+  std::atomic<bool> pause_first_late_create_{false};
+  std::atomic<bool> late_create_triggered_{false};
+  std::atomic<bool> pause_first_write_{false};
+  std::atomic<bool> write_pause_triggered_{false};
+  std::atomic<size_t> create_topic_after_close_count_{0};
+  std::atomic<size_t> write_after_close_count_{0};
+  std::atomic<size_t> late_create_topic_calls_{0};
+};
+
+}  // namespace
+
+TEST_F(
+  RecordIntegrationTestFixture,
+  stop_aborts_pending_discovery_and_prevents_post_close_writer_calls)
+{
+  const std::string existing_topic = "/stop_audit_existing";
+  const std::string late_topic_1 = "/stop_audit_late_1";
+  const std::string late_topic_2 = "/stop_audit_late_2";
+  const std::string late_topic_3 = "/stop_audit_late_3";
+
+  std::promise<void> entered_create_topic;
+  auto entered = entered_create_topic.get_future();
+  std::promise<void> resume_create_topic;
+  auto resume_shared = resume_create_topic.get_future().share();
+  std::atomic<bool> resumed{false};
+  auto release_create = [&]() {
+      if (!resumed.exchange(true)) {
+        resume_create_topic.set_value();
+      }
+    };
+
+  auto audit_writer = std::make_unique<LifecycleAuditWriter>();
+  auto * audit_writer_ptr = audit_writer.get();
+  audit_writer_ptr->enable_late_create_pause(
+    existing_topic, &entered_create_topic, resume_shared);
+
+  rosbag2_test_common::PublicationManager pub_manager;
+  auto message = get_messages_strings()[0];
+  pub_manager.setup_publisher(existing_topic, message, 3);
+
+  rosbag2_transport::RecordOptions record_options;
+  record_options.is_discovery_disabled = true;
+  record_options.topics = {existing_topic, late_topic_1, late_topic_2, late_topic_3};
+  record_options.input_serialization_format = "rmw_format";
+  record_options.output_serialization_format = "rmw_format";
+  record_options.topic_polling_interval = 10ms;
+  record_options.disable_keyboard_controls = true;
+
+  auto recorder = std::make_shared<rosbag2_transport::Recorder>(
+    std::make_shared<rosbag2_cpp::Writer>(std::move(audit_writer)),
+    storage_options_, record_options);
+
+  ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+      [&]() {return recorder->count_publishers(existing_topic) > 0;}, 5s));
+
+  std::future<void> stopping;
+  start_async_spin(recorder);
+  auto cleanup_spin = rcpputils::make_scope_exit([&]() {stop_spinning();});
+  {
+    auto cleanup_release = rcpputils::make_scope_exit([&]() {release_create();});
+
+    recorder->record();
+    ASSERT_TRUE(pub_manager.wait_for_matched(existing_topic.c_str()));
+
+    pub_manager.setup_publisher(late_topic_1, message, 1);
+    pub_manager.setup_publisher(late_topic_2, message, 1);
+    pub_manager.setup_publisher(late_topic_3, message, 1);
+    ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+        [&]() {
+          return recorder->count_publishers(late_topic_1) > 0 &&
+                 recorder->count_publishers(late_topic_2) > 0 &&
+                 recorder->count_publishers(late_topic_3) > 0;
+        }, 5s));
+
+    recorder->start_discovery();
+    ASSERT_EQ(entered.wait_for(5s), std::future_status::ready);
+
+    pub_manager.run_publishers();
+    stopping = std::async(std::launch::async, [&]() {recorder->stop();});
+    ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+        [&]() {return !recorder->is_discovery_running();}, 5s));
+  }
+  ASSERT_EQ(stopping.wait_for(5s), std::future_status::ready);
+  stopping.get();
+
+  // Calling start_discovery() or write_message() after stop() must not touch closed writer.
+  recorder->start_discovery();
+  EXPECT_FALSE(recorder->is_discovery_running());
+  uint64_t payload = 42U;
+  auto serialized_data = rosbag2_storage::make_serialized_message(&payload, sizeof(payload));
+  EXPECT_NO_THROW(recorder->write_message(serialized_data, existing_topic, 1000));
+
+  EXPECT_TRUE(audit_writer_ptr->closed_was_called());
+  EXPECT_EQ(audit_writer_ptr->late_create_topic_calls(), 1u);
+  EXPECT_EQ(audit_writer_ptr->create_topic_after_close_count(), 0u);
+  EXPECT_EQ(audit_writer_ptr->write_after_close_count(), 0u);
+  EXPECT_THAT(recorder->get_subscribed_topics(), IsEmpty());
+}
+
+TEST_F(
+  RecordIntegrationTestFixture,
+  stop_drains_inflight_subscription_write_before_closing_writer)
+{
+  const std::string test_topic = "/stop_inflight_write_topic";
+  std::promise<void> entered_write;
+  auto entered = entered_write.get_future();
+  std::promise<void> resume_write;
+  auto resume_shared = resume_write.get_future().share();
+  std::atomic<bool> resumed{false};
+  auto release_write = [&]() {
+      if (!resumed.exchange(true)) {
+        resume_write.set_value();
+      }
+    };
+
+  auto audit_writer = std::make_unique<LifecycleAuditWriter>();
+  auto * audit_writer_ptr = audit_writer.get();
+  audit_writer_ptr->enable_write_pause(&entered_write, resume_shared);
+
+  rosbag2_test_common::PublicationManager pub_manager;
+  auto message = get_messages_strings()[0];
+  pub_manager.setup_publisher(test_topic, message, 3, rclcpp::QoS{rclcpp::KeepAll()}, 10ms);
+
+  rosbag2_transport::RecordOptions record_options;
+  record_options.topics = {test_topic};
+  record_options.input_serialization_format = "rmw_format";
+  record_options.output_serialization_format = "rmw_format";
+  record_options.topic_polling_interval = 10ms;
+  record_options.disable_keyboard_controls = true;
+
+  auto recorder = std::make_shared<rosbag2_transport::Recorder>(
+    std::make_shared<rosbag2_cpp::Writer>(std::move(audit_writer)),
+    storage_options_, record_options);
+
+  start_async_spin(recorder);
+  auto cleanup_spin = rcpputils::make_scope_exit([&]() {stop_spinning();});
+  std::future<void> publish_future;
+  std::future<void> stopping;
+  {
+    auto cleanup_release = rcpputils::make_scope_exit([&]() {release_write();});
+
+    recorder->record();
+    ASSERT_TRUE(pub_manager.wait_for_matched(test_topic.c_str()));
+
+    publish_future = std::async(std::launch::async, [&]() {pub_manager.run_publishers();});
+    ASSERT_EQ(entered.wait_for(5s), std::future_status::ready);
+
+    stopping = std::async(std::launch::async, [&]() {recorder->stop();});
+    ASSERT_TRUE(rosbag2_test_common::wait_until_condition(
+        [&]() {return recorder->get_subscribed_topics().empty();}, 5s));
+
+    // Writer must remain open until the already-entered subscription write finishes.
+    EXPECT_FALSE(audit_writer_ptr->closed_was_called());
+  }
+  ASSERT_EQ(stopping.wait_for(5s), std::future_status::ready);
+  stopping.get();
+  publish_future.get();
+
+  EXPECT_TRUE(audit_writer_ptr->closed_was_called());
+  EXPECT_GE(audit_writer_ptr->get_number_of_recorded_messages(), 1u);
+  EXPECT_EQ(audit_writer_ptr->create_topic_after_close_count(), 0u);
+  EXPECT_EQ(audit_writer_ptr->write_after_close_count(), 0u);
+
+  // Verify direct write_message() in-flight call is also drained before writer_->close().
+  std::promise<void> entered_direct_write;
+  auto entered_direct = entered_direct_write.get_future();
+  std::promise<void> resume_direct_write;
+  auto resume_direct_shared = resume_direct_write.get_future().share();
+  std::atomic<bool> direct_resumed{false};
+  auto release_direct = [&]() {
+      if (!direct_resumed.exchange(true)) {
+        resume_direct_write.set_value();
+      }
+    };
+  audit_writer_ptr->enable_write_pause(&entered_direct_write, resume_direct_shared);
+
+  const std::string direct_topic = "/stop_inflight_direct_write_topic";
+  recorder->record();
+  recorder->add_channel(direct_topic, "test_msgs/msg/Strings", "rmw_format");
+
+  uint64_t payload = 99U;
+  auto serialized_data = rosbag2_storage::make_serialized_message(&payload, sizeof(payload));
+  std::future<void> direct_write_future;
+  std::future<void> stopping_direct;
+  {
+    auto cleanup_direct = rcpputils::make_scope_exit([&]() {release_direct();});
+    direct_write_future = std::async(
+      std::launch::async,
+      [&]() {recorder->write_message(serialized_data, direct_topic, 2000);});
+    ASSERT_EQ(entered_direct.wait_for(5s), std::future_status::ready);
+
+    stopping_direct = std::async(std::launch::async, [&]() {recorder->stop();});
+    EXPECT_EQ(stopping_direct.wait_for(100ms), std::future_status::timeout);
+    EXPECT_FALSE(audit_writer_ptr->closed_was_called());
+  }
+  ASSERT_EQ(stopping_direct.wait_for(5s), std::future_status::ready);
+  stopping_direct.get();
+  direct_write_future.get();
+
+  EXPECT_TRUE(audit_writer_ptr->closed_was_called());
+  EXPECT_EQ(audit_writer_ptr->create_topic_after_close_count(), 0u);
+  EXPECT_EQ(audit_writer_ptr->write_after_close_count(), 0u);
 }
 
 TEST_F(RecordIntegrationTestFixture, can_record_again_after_stop)
