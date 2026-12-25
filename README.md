@@ -6,13 +6,14 @@ Rosbag2 — the tool for recording and playback of communications in ROS 2 syste
 
 This is the ROS 2 successor of https://wiki.ros.org/rosbag.
 
-A "rosbag" is simply a file full of timestamped messages. The first goal of the tool is efficient recording, to support complex systems in real time. Its second goal is efficent playback, to allow for viewing and using recorded data.
+A "rosbag" is simply a file full of timestamped messages. The first goal of the tool is efficient recording, to support complex systems in real time. Its second goal is efficient playback, to allow for viewing and using recorded data.
 
 For historical context, see the original [design article](https://github.com/ros2/design/blob/ros2bags/articles/rosbags.md) that kicked off the project.
 
 This README has a lot of information. You may want to jump directly to:
 - [Installation](#installation)
 - [Usage](#usage)
+- [Documentation](#documentation)
 - [Tips and Tricks](#tips-and-tricks)
 
 ## Installation
@@ -28,7 +29,7 @@ $ sudo apt-get install ros-$ROS_DISTRO-rosbag2
 
 ### Other binaries
 
-You can follow the instructions at http://docs.ros.org/en/humble/Installation/Alternatives/Ubuntu-Install-Binary.html (or for your chosen distro), and Rosbag2 will be included in that installation.
+You can follow the instructions at https://docs.ros.org/en/rolling/Get-Started/Installation/Alternatives/Ubuntu-Install-Binary.html (or for your chosen distro), and Rosbag2 will be included in that installation.
 
 ### Build from source
 
@@ -47,7 +48,7 @@ These verbs are available for `ros2 bag`:
 * [`ros2 bag record`](#record)
 * `ros2 bag reindex`
 
-For up-to-date information on the available options for each, use `ros2 bag <verb> --help`.
+For up-to-date information on the available options for each, use `ros2 bag <verb> --help`, or see the [`ros2bag` documentation](https://docs.ros.org/en/rolling/p/ros2bag/).
 
 Moreover, `rosbag2::Player` and `rosbag2::Recorder` components can be instantiated in `rclcpp` component containers, which makes possible to use intra-process communication for greater efficiency.
 See [composition](#composition) section for details.
@@ -104,7 +105,9 @@ Before that message is received, the time is 0, which leads to a significant tim
 
 Rosbag2 offers the capability to split bag files when they reach a maximum size or after a specified duration. By default Rosbag2 will record all data into a single bag file, but this can be changed using the CLI options.
 
-_Splitting by size_: `ros2 bag record -a -b 100000` will split the bag files when they become greater than 100 kilobytes. Note: the batch size's units are in bytes and must be greater than `86016`. This option defaults to `0`, which means data is written to a single file.
+_Splitting by size_: `ros2 bag record -a -b 100000` will split the bag files when they become greater than 100 kilobytes. The size is in bytes. This option defaults to `0`, which means data is written to a single file.
+The smallest accepted size depends on the storage plugin: `1024` bytes for MCAP (the default) and `86016` bytes for SQLite.
+MCAP writes messages in chunks (1 MiB by default), and the size is checked when a chunk is written to the file, so with MCAP a bag is split at the first chunk that takes it over the limit: `-b 100000` gives files of about 1 MiB.
 
 _Splitting by time_: `ros2 bag record -a -d 9000` will split the bag files after a duration of `9000` seconds. This option defaults to `0`, which means data is written to a single file.
 
@@ -220,8 +223,8 @@ Storage configuration can be specified in a YAML file passed through the `--stor
 This can be used to optimize performance for specific use cases.
 
 See storage plugin documentation for more detail:
-* [mcap](rosbag2_storage_mcap/README.md#writer-configuration)
-* [sqlite3](rosbag2_storage_sqlite3/README.md#storage-configuration-file)
+* [mcap](https://docs.ros.org/en/rolling/p/rosbag2_storage_mcap/)
+* [sqlite3](https://docs.ros.org/en/rolling/p/rosbag2_storage_sqlite3/)
 
 #### Controlling recordings via services
 
@@ -506,18 +509,22 @@ The recorded data can be analyzed by displaying some meta information about it:
 $ ros2 bag info <bag_file>
 ```
 
-You should see something along these lines:
+You should see something along these lines (for a bag recorded with `ros2 bag record --topics /chatter -o my_bag`):
 
 ```
-Files:             demo_strings.db3
-Bag size:          44.5 KiB
-Storage id:        sqlite3
-Duration:          8.501s
-Start:             Nov 28 2018 18:02:18.600 (1543456938.600)
-End                Nov 28 2018 18:02:27.102 (1543456947.102)
-Messages:          27
-Topic information: Topic: /chatter | Type: std_msgs/String | Count: 9 | Serialization Format: cdr
-                   Topic: /my_chatter | Type: std_msgs/String | Count: 18 | Serialization Format: cdr
+Files:             0_my_bag_2026_12_17-15_34_01.mcap
+Bag size:          5.5 KiB
+Storage id:        mcap
+ROS Distro:        rolling
+Duration:          3.999937786s
+Start:             Dec 17 2026 15:34:02.417949173 (1797518042.417949173)
+End:               Dec 17 2026 15:34:06.417886959 (1797518046.417886959)
+Messages:          5
+Topic information: Topic: /chatter | Type: example_interfaces/msg/String | Count: 5 | Serialization Format: cdr
+Services:          0
+Service information: 
+Actions:           0
+Action information: 
 ```
 
 ### Converting bags (merge, split, etc.) <a id="convert"></a>
@@ -537,7 +544,7 @@ This flexible feature enables the following features:
 Here is an example command:
 
 ```bash
-ros2 bag convert --input /path/to/bag1 --input /path/to/bag2 storage_id \
+ros2 bag convert --input /path/to/bag1 --input /path/to/bag2 mcap \
   --output-options output_options.yaml
 ```
 
@@ -763,10 +770,11 @@ The advantage to use this invocation strategy is that the Python layer handling 
 
 ```python
 import launch
+import launch_ros.actions
 
 def generate_launch_description():
     return launch.LaunchDescription([
-        launch.actions.Node(
+        launch_ros.actions.Node(
             package='rosbag2',
             executable='player',
             name='player',
@@ -786,34 +794,28 @@ Play and record are fundamental tasks of Rosbag2. However, playing or recording 
 
 ROS 2 C++ nodes can benefit from intra-process communication to partially or completely bypass network transport of messages between two nodes.
 
-Multiple _components_ can be _composed_, either [statically](https://docs.ros.org/en/rolling/Tutorials/Intermediate/Composition.html#compile-time-composition-with-hardcoded-nodes) or [dynamically](https://docs.ros.org/en/rolling/Tutorials/Intermediate/Composition.html#run-time-composition-using-ros-services-with-a-publisher-and-subscriber): all the composed component will share the same address space because they will be loaded in a single process.
+Multiple _components_ can be _composed_, either [statically](https://docs.ros.org/en/rolling/ROS-Framework/nodes/Working-with-nodes/Composition.html#compile-time-composition-with-hardcoded-nodes) or [dynamically](https://docs.ros.org/en/rolling/ROS-Framework/nodes/Working-with-nodes/Composition.html#run-time-composition-using-ros-services-with-a-publisher-and-subscriber): all the composed component will share the same address space because they will be loaded in a single process.
 
-A prerequirement is for each C++ node to be [_composable_](https://docs.ros.org/en/rolling/Concepts/Intermediate/About-Composition.html?highlight=composition) and to follow the [guidelines](https://docs.ros.org/en/rolling/Tutorials/Demos/Intra-Process-Communication.html?highlight=intra) for efficient publishing & subscription.
+A prerequirement is for each C++ node to be [_composable_](https://docs.ros.org/en/rolling/ROS-Framework/nodes/About-Composition.html) and to follow the [guidelines](https://docs.ros.org/en/rolling/ROS-Framework/nodes/Working-with-nodes/intra-process/Intra-Process-Communication.html) for efficient publishing & subscription.
 
 With the above requirements met, the user can:
 - compose multiple nodes together
 - explicitly enable intra-process communication
 
-Whenever a publisher and a subscriber on the same topic belong to the same _composed_ process, and intra-process is enabled for both, `rclcpp` completely bypasses RMW layer and below transport layer (i.e. DDS). Instead, messages are shared via process memory and *potentially* never copied. Some exception hold, so please have a look to the [IPC guidelines](https://docs.ros.org/en/rolling/Tutorials/Demos/Intra-Process-Communication.html?highlight=intra).
+Whenever a publisher and a subscriber on the same topic belong to the same _composed_ process, and intra-process is enabled for both, `rclcpp` completely bypasses RMW layer and below transport layer (i.e. DDS). Instead, messages are shared via process memory and *potentially* never copied. Some exception hold, so please have a look to the [IPC guidelines](https://docs.ros.org/en/rolling/ROS-Framework/nodes/Working-with-nodes/intra-process/Intra-Process-Communication.html).
 
-Here is an example of Python launchfile composition. Notice that composable container components do not expect YAML files to be directly passed to them: parameters have to be "dumped" out from the YAML file (if you have one). A suggestion of possible implementation is offered as a starting point.
+Here is an example of Python launchfile composition. The parameters can be given as a YAML file, where the top-level key is the node name (`player` here).
 
 ```python
 import launch
-import launch_ros
-import yaml
-
-'''
-Used to load parameters for composable nodes from a standard param file
-'''
-def dump_params(param_file_path, node_name):
-    with open(param_file_path, 'r') as file:
-        return [yaml.safe_load(file)[node_name]['ros__parameters']]
+import launch_ros.actions
+import launch_ros.descriptions
 
 def generate_launch_description():
     return launch.LaunchDescription([
-        launch.actions.ComposableNodeContainer(
+        launch_ros.actions.ComposableNodeContainer(
             name='composable_container',
+            namespace='',
             package='rclcpp_components',
             executable='component_container',
             composable_node_descriptions=[
@@ -821,7 +823,7 @@ def generate_launch_description():
                     package='rosbag2',
                     plugin='rosbag2::Player',
                     name='player',
-                    parameters=dump_params("/path/to/params.yaml", "player"),
+                    parameters=["/path/to/params.yaml"],
                     extra_arguments=[{'use_intra_process_comms': True}]
                 ),
                 # your other components here
@@ -836,7 +838,7 @@ recorder:
   ros__parameters:
     use_sim_time: false
     record:
-      all: true
+      all_topics: true
       is_discovery_disabled: false
       topic_polling_interval:
         sec: 0
@@ -879,7 +881,7 @@ $ ros2 component load /ComponentManager rosbag2 rosbag2::Player -p storage.uri:=
 
 The `rosbag2_transport::Player` and `rosbag2_transport::Recorder` components, and the `player` and `recorder` executables of the `rosbag2_transport` package, are deprecated: use the ones from the `rosbag2` package instead.
 
-For a full list of available parameters, you can refer to [`player`](rosbag2_transport/test/resources/player_node_params.yaml) and [`recorder`](rosbag2_transport/test/resources/recorder_node_params.yaml) configurations from the `test` folder of `rosbag2_transport`.
+For a full list of available parameters, see the [`rosbag2_transport` reference](https://docs.ros.org/en/rolling/p/rosbag2_transport/), or the [`player`](rosbag2_transport/test/resources/player_node_params.yaml) and [`recorder`](rosbag2_transport/test/resources/recorder_node_params.yaml) configurations from the `test` folder of `rosbag2_transport`.
 
 The recorder constructors taking only node options, or a node name and node options, start recording automatically.
 C++ applications that need to finish initialization before recording can use the three-argument constructor:
@@ -893,6 +895,21 @@ recorder->record("/path/to/destination/folder");
 
 Storage and recording options are still initialized from node parameters.
 Recording can also be started later through the recorder's `~/record` service.
+
+## Documentation
+
+Each package has its own documentation, with guides, tutorials and the API reference:
+
+| Package | What it is for |
+|---|---|
+| [`ros2bag`](https://docs.ros.org/en/rolling/p/ros2bag/) | The `ros2 bag` command line tool: every verb and option |
+| [`rosbag2`](https://docs.ros.org/en/rolling/p/rosbag2/) | The `rosbag2::Recorder` and `rosbag2::Player` components and the `recorder` and `player` executables |
+| [`rosbag2_transport`](https://docs.ros.org/en/rolling/p/rosbag2_transport/) | Recording and playing from C++ and with node parameters, and the recorder and player services |
+| [`rosbag2_cpp`](https://docs.ros.org/en/rolling/p/rosbag2_cpp/) | Reading and writing bags from C++ |
+| [`rosbag2_py`](https://docs.ros.org/en/rolling/p/rosbag2_py/) | Reading and writing bags from Python |
+| [`rosbag2_storage_mcap`](https://docs.ros.org/en/rolling/p/rosbag2_storage_mcap/) | The MCAP storage plugin (the default) and its configuration |
+| [`rosbag2_storage_sqlite3`](https://docs.ros.org/en/rolling/p/rosbag2_storage_sqlite3/) | The SQLite storage plugin and its configuration |
+| [`rosbag2_compression`](https://docs.ros.org/en/rolling/p/rosbag2_compression/) | Compressing bags by file or by message |
 
 ## Plugin implementation
 
@@ -931,8 +948,8 @@ This also allows to record data in a native format to optimize for speed, but to
 
 By default, Rosbag2 can convert from and to CDR as it's the default serialization format for ROS 2.
 
-[qos-override-tutorial]: https://docs.ros.org/en/rolling/Guides/Overriding-QoS-Policies-For-Recording-And-Playback.html
-[about-qos-settings]: https://docs.ros.org/en/rolling/Concepts/About-Quality-of-Service-Settings.html
+[qos-override-tutorial]: https://docs.ros.org/en/rolling/Developer-Tools/Debugging/Testing/Overriding-QoS-Policies-For-Recording-And-Playback.html
+[about-qos-settings]: https://docs.ros.org/en/rolling/ROS-Framework/interfaces/topics/About-Quality-of-Service-Settings.html
 
 ## Tips and Tricks
 

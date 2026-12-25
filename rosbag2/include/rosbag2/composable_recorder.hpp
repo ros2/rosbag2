@@ -23,6 +23,9 @@
 
 namespace rosbag2
 {
+/// \brief Composable node that records ROS data into a bag.
+/// Registered as the `rosbag2::Recorder` component, and run by the `recorder` executable of
+/// this package. All the settings come from node parameters, see rosbag2_transport::Recorder.
 class Recorder : public rosbag2_transport::Recorder {
 public:
   /// \brief Constructor and entry point for the composable recorder.
@@ -32,7 +35,7 @@ public:
   ROSBAG2_PUBLIC
   explicit Recorder(const rclcpp::NodeOptions & node_options);
 
-  /// \brief Default constructor and entry point for the composable recorder.
+  /// \brief Constructor with a node name, and entry point for the composable recorder.
   /// Will construct Recorder class and initialize record_options, storage_options from node
   /// parameters. At the end will call Recorder::record() to automatically start recording in a
   /// separate thread.
