@@ -33,6 +33,7 @@ recorder_params_node:
       include_hidden_topics: true
       include_unpublished_topics: true
       ignore_leaf_topics: false
+      start_recording: true
       start_paused: false
       disable_keyboard_controls: true
       statistics_max_publishing_rate: 0.5
