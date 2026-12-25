@@ -29,6 +29,7 @@
 #include <mutex>
 #include <optional>
 #include <regex>
+#include <shared_mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -50,6 +51,7 @@
 #include "rclcpp/time.hpp"
 #include "rclcpp/utilities.hpp"
 #include "rcpputils/join.hpp"
+#include "rcpputils/scope_exit.hpp"
 #include "rcpputils/split.hpp"
 #include "rcutils/allocator.h"
 #include "rclcpp/clock.hpp"
@@ -385,6 +387,10 @@ private:
 
   void create_control_services();
 
+  void start_discovery_locked();
+
+  bool should_stop_discovery() const noexcept;
+
   void topics_discovery() noexcept;
 
   /// \brief Check if any selector other than the explicit topics list and static topics is set.
@@ -403,9 +409,12 @@ private:
   get_missing_topics(const std::unordered_map<std::string, std::string> & all_topics);
 
   void subscribe_topics(
-    const std::unordered_map<std::string, std::string> & topics_and_types);
+    const std::unordered_map<std::string, std::string> & topics_and_types,
+    bool abort_on_discovery_stop = false);
 
-  void subscribe_topic(const rosbag2_storage::TopicMetadata & topic);
+  void subscribe_topic(
+    const rosbag2_storage::TopicMetadata & topic,
+    bool abort_on_discovery_stop = false);
 
   std::shared_ptr<rclcpp::SubscriptionBase> create_subscription(
     const std::string & topic_name, const std::string & topic_type, const rclcpp::QoS & qos);
@@ -534,11 +543,14 @@ private:
   std::mutex start_stop_transition_mutex_;
   std::mutex discovery_mutex_;
   mutable std::mutex subscriptions_mutex_;
+  std::shared_mutex writer_lifecycle_mutex_;
   /// Fully qualified names from record_options_.buffer_aware_topics.
   std::unordered_set<std::string> buffer_aware_topics_;
   std::atomic<bool> discovery_running_ = false;
   std::atomic_uchar paused_ = 0;
   std::atomic<bool> in_recording_ = false;
+  std::atomic<bool> writer_open_ = false;
+  std::atomic<bool> stopping_ = false;
   std::shared_ptr<KeyboardHandler> keyboard_handler_;
   KeyboardHandler::callback_handle_t toggle_paused_key_callback_handle_ =
     KeyboardHandler::invalid_handle;
@@ -769,18 +781,27 @@ void RecorderImpl::stop()
     return;
   }
 
+  stopping_.store(true, std::memory_order_release);
   stop_discovery();
   {
     // Explicitly disable all subscription's callbacks to avoid UB and receiving new messages on
-    // deleted subscriptions. Note: The callbacks propagated to the executor and may still be in the
-    // executor's queue, but they will no longer be called after this point.
-    std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
-    for (auto & [_, subscription] : subscriptions_) {
+    // deleted subscriptions. Swap the map out under subscriptions_mutex_ before calling
+    // disable_callbacks(), which blocks until any in-flight callback finishes.
+    decltype(subscriptions_) subscriptions_to_disable;
+    {
+      std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
+      subscriptions_to_disable.swap(subscriptions_);
+    }
+    for (auto & [_, subscription] : subscriptions_to_disable) {
       subscription->disable_callbacks();
     }
-    subscriptions_.clear();
   }
-  writer_->close();  // Call writer->close() to finalize current bag file and write metadata
+  {
+    // Drain any in-flight writer operations from already-entered callbacks before closing writer.
+    std::unique_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+    writer_open_.store(false, std::memory_order_release);
+    writer_->close();  // Call writer->close() to finalize current bag file and write metadata
+  }
   {  // Clear pending split request if any
     std::lock_guard<std::mutex> lock(pending_bag_split_request_mutex_);
     pending_bag_split_request_.reset();
@@ -793,6 +814,7 @@ void RecorderImpl::stop()
   last_seen_timestamps_.reset();  // Clear last seen timestamps
 
   in_recording_ = false;
+  stopping_.store(false, std::memory_order_release);
   RCLCPP_INFO(node->get_logger(), "Recording stopped");
 
   auto num_messages_lost_in_recorder = event_notifier_->get_total_num_messages_lost_in_recorder();
@@ -879,6 +901,32 @@ bool RecorderImpl::record(const std::string & uri)
       event_notifier_->on_messages_lost_in_recorder(msgs_lost_info);
     };
   writer_->add_event_callbacks(callbacks);
+  {
+    std::unique_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+    stopping_.store(false, std::memory_order_release);
+    writer_open_.store(true, std::memory_order_release);
+  }
+  auto rollback_writer_open = rcpputils::make_scope_exit(
+    [this]() {
+      stopping_.store(true, std::memory_order_release);
+      stop_discovery();
+      {
+        decltype(subscriptions_) subscriptions_to_disable;
+        {
+          std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
+          subscriptions_to_disable.swap(subscriptions_);
+        }
+        for (auto & [_, subscription] : subscriptions_to_disable) {
+          subscription->disable_callbacks();
+        }
+      }
+      {
+        std::unique_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+        writer_open_.store(false, std::memory_order_release);
+        writer_->close();
+      }
+      stopping_.store(false, std::memory_order_release);
+    });
 
   if (!record_options_.use_sim_time) {
     subscribe_topics(get_requested_or_available_topics());
@@ -890,7 +938,7 @@ bool RecorderImpl::record(const std::string & uri)
   }
 
   if (!record_options_.is_discovery_disabled) {
-    start_discovery();
+    start_discovery_locked();
     RCLCPP_INFO(node->get_logger(), "Listening for topics...");
   }
   if (paused_.load()) {
@@ -902,6 +950,7 @@ bool RecorderImpl::record(const std::string & uri)
   } else {
     RCLCPP_INFO(node->get_logger(), "Recording...");
   }
+  rollback_writer_open.cancel();
   in_recording_ = true;
 
   if (on_start_recording_callback_) {
@@ -1012,7 +1061,7 @@ void RecorderImpl::create_control_services()
         set_service_error(response, "Discovery is already running.");
       } else {
         try {
-          this->start_discovery();
+          this->start_discovery_locked();
           set_service_success(response);
         } catch (const std::exception & e) {
           RCLCPP_ERROR(node->get_logger(), "Error during StartDiscovery request: %s", e.what());
@@ -1571,6 +1620,18 @@ bool RecorderImpl::is_paused()
 
 void RecorderImpl::start_discovery()
 {
+  std::lock_guard<std::mutex> transition_lock(start_stop_transition_mutex_);
+  if (!in_recording_.load() || stopping_.load(std::memory_order_acquire)) {
+    RCLCPP_WARN(
+      node->get_logger(),
+      "Called start_discovery() while not in recording. Ignoring request.");
+    return;
+  }
+  start_discovery_locked();
+}
+
+void RecorderImpl::start_discovery_locked()
+{
   std::lock_guard<std::mutex> state_lock(discovery_mutex_);
   if (discovery_running_.exchange(true)) {
     RCLCPP_DEBUG(node->get_logger(), "Recorder topic discovery is already running.");
@@ -1621,6 +1682,14 @@ bool RecorderImpl::is_discovery_running() const
   return discovery_running_.load();
 }
 
+bool RecorderImpl::should_stop_discovery() const noexcept
+{
+  return !rclcpp::ok() ||
+         !discovery_running_.load(std::memory_order_acquire) ||
+         stopping_.load(std::memory_order_acquire) ||
+         !writer_open_.load(std::memory_order_acquire);
+}
+
 void RecorderImpl::topics_discovery() noexcept
 {
   try {
@@ -1630,12 +1699,17 @@ void RecorderImpl::topics_discovery() noexcept
       RCLCPP_INFO(
         node->get_logger(),
         "use_sim_time set, waiting for /clock before starting recording...");
-      while (rclcpp::ok() && discovery_running_) {
-        if (node->get_clock()->wait_until_started(record_options_.topic_polling_interval)) {
+      const auto max_clock_wait_slice = std::chrono::milliseconds(100);
+      const auto clock_wait_interval =
+        (record_options_.topic_polling_interval > std::chrono::milliseconds(0) &&
+        record_options_.topic_polling_interval < max_clock_wait_slice) ?
+        record_options_.topic_polling_interval : max_clock_wait_slice;
+      while (!should_stop_discovery()) {
+        if (node->get_clock()->wait_until_started(clock_wait_interval)) {
           break;
         }
       }
-      if (node->get_clock()->started()) {
+      if (!should_stop_discovery() && node->get_clock()->started()) {
         RCLCPP_INFO(node->get_logger(), "Sim time /clock found, starting recording.");
       }
     }
@@ -1643,7 +1717,7 @@ void RecorderImpl::topics_discovery() noexcept
     const bool only_explicit_topics_to_discover =
       !record_options_.topics.empty() && !has_open_ended_selectors();
     bool should_update_subscriptions = true;
-    while (rclcpp::ok() && discovery_running_) {
+    while (!should_stop_discovery()) {
       if (only_explicit_topics_to_discover && all_explicit_topics_subscribed()) {
         RCLCPP_INFO(
           node->get_logger(), "All requested topics are subscribed. Stopping discovery...");
@@ -1652,11 +1726,23 @@ void RecorderImpl::topics_discovery() noexcept
 
       if (should_update_subscriptions) {
         auto topics_to_subscribe = get_requested_or_available_topics();
+        if (should_stop_discovery()) {
+          break;
+        }
         for (const auto & topic_and_type : topics_to_subscribe) {
+          if (should_stop_discovery()) {
+            break;
+          }
           warn_if_new_qos_for_subscribed_topic(topic_and_type.first);
         }
+        if (should_stop_discovery()) {
+          break;
+        }
         auto missing_topics = get_missing_topics(topics_to_subscribe);
-        subscribe_topics(missing_topics);
+        subscribe_topics(missing_topics, true);
+        if (should_stop_discovery()) {
+          break;
+        }
       }
       node->wait_for_graph_change(discovery_graph_event_, record_options_.topic_polling_interval);
       should_update_subscriptions = discovery_graph_event_->check_and_clear();
@@ -1743,10 +1829,26 @@ std::vector<std::string> RecorderImpl::get_subscribed_topics() const
 
 
 void RecorderImpl::subscribe_topics(
-  const std::unordered_map<std::string, std::string> & topics_and_types)
+  const std::unordered_map<std::string, std::string> & topics_and_types,
+  bool abort_on_discovery_stop)
 {
+  auto should_abort = [this, abort_on_discovery_stop]() noexcept {
+      if (!rclcpp::ok() || stopping_.load(std::memory_order_acquire) ||
+        !writer_open_.load(std::memory_order_acquire))
+      {
+        return true;
+      }
+      return abort_on_discovery_stop && !discovery_running_.load(std::memory_order_acquire);
+    };
+
   for (const auto & topic_with_type : topics_and_types) {
+    if (should_abort()) {
+      return;
+    }
     auto endpoint_infos = node->get_publishers_info_by_topic(topic_with_type.first);
+    if (should_abort()) {
+      return;
+    }
     subscribe_topic(
       {
         0u,
@@ -1755,7 +1857,8 @@ void RecorderImpl::subscribe_topics(
         record_options_.input_serialization_format,
         offered_qos_profiles_for_topic(endpoint_infos),
         type_description_hash_for_topic(endpoint_infos),
-      });
+      },
+      abort_on_discovery_stop);
   }
 }
 
@@ -1774,6 +1877,10 @@ void RecorderImpl::add_channel(
     offered_qos_profiles,
     type_description_hash,
   };
+  std::shared_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+  if (stopping_.load(std::memory_order_acquire)) {
+    return;
+  }
   writer_->create_topic(topic_with_type);
 }
 
@@ -1800,6 +1907,10 @@ void RecorderImpl::add_channel(
     encoded_message_definition,
     type_description_hash
   };
+  std::shared_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+  if (stopping_.load(std::memory_order_acquire)) {
+    return;
+  }
   writer_->create_topic(topic_with_type, message_definition);
 }
 
@@ -1824,6 +1935,11 @@ void RecorderImpl::write_message(
   const rcutils_time_point_value_t & recv_timestamp,
   uint32_t sequence_number)
 {
+  if (!writer_open_.load(std::memory_order_acquire) ||
+    stopping_.load(std::memory_order_acquire))
+  {
+    return;
+  }
   last_seen_timestamps_.update(topic_name, pub_timestamp, recv_timestamp);
   handle_pending_resume_request(topic_name, pub_timestamp, recv_timestamp);
 
@@ -1834,11 +1950,21 @@ void RecorderImpl::write_message(
     bag_message->recv_timestamp = recv_timestamp;
     bag_message->send_timestamp = pub_timestamp;
     bag_message->sequence_number = sequence_number;
-    writer_->write(bag_message);
-    // Handle pending bag split request if it is existing
-    handle_pending_bag_split_request(bag_message->topic_name,
-                                     bag_message->send_timestamp,
-                                     bag_message->recv_timestamp);
+    {
+      std::shared_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+      if (!writer_open_.load(std::memory_order_relaxed) ||
+        stopping_.load(std::memory_order_acquire))
+      {
+        return;
+      }
+      writer_->write(bag_message);
+    }
+    if (!stopping_.load(std::memory_order_acquire)) {
+      // Handle pending bag split request if it is existing
+      handle_pending_bag_split_request(bag_message->topic_name,
+                                       bag_message->send_timestamp,
+                                       bag_message->recv_timestamp);
+    }
   }
 }
 
@@ -1854,8 +1980,22 @@ uint64_t RecorderImpl::get_total_num_messages_lost_in_transport() const
   return event_notifier_->get_total_num_messages_lost_in_transport();
 }
 
-void RecorderImpl::subscribe_topic(const rosbag2_storage::TopicMetadata & topic)
+void RecorderImpl::subscribe_topic(
+  const rosbag2_storage::TopicMetadata & topic,
+  bool abort_on_discovery_stop)
 {
+  auto should_abort = [this, abort_on_discovery_stop]() noexcept {
+      if (!rclcpp::ok() || stopping_.load(std::memory_order_acquire) ||
+        !writer_open_.load(std::memory_order_acquire))
+      {
+        return true;
+      }
+      return abort_on_discovery_stop && !discovery_running_.load(std::memory_order_acquire);
+    };
+
+  if (should_abort()) {
+    return;
+  }
   {
     std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
     if (subscriptions_.find(topic.name) != subscriptions_.end()) {
@@ -1867,6 +2007,9 @@ void RecorderImpl::subscribe_topic(const rosbag2_storage::TopicMetadata & topic)
     record_options_.repeat_transient_local_messages.count(topic.name) == 0)
   {
     auto endpoint_infos = node->get_publishers_info_by_topic(topic.name);
+    if (should_abort()) {
+      return;
+    }
     if (endpoint_infos.empty()) {
       RCLCPP_WARN_STREAM(node->get_logger(),
         "No publishers found for topic '" << topic.name <<
@@ -1890,19 +2033,39 @@ void RecorderImpl::subscribe_topic(const rosbag2_storage::TopicMetadata & topic)
   // Need to create topic in writer before we are trying to create subscription. Since in
   // callback for subscription we are calling writer_->write(bag_message); and it could happened
   // that callback called before we reached out the line: writer_->create_topic(topic)
-  if (record_options_.repeat_transient_local_messages.count(topic.name) > 0) {
-    writer_->create_transient_local_topic(
-      topic, record_options_.repeat_transient_local_messages.at(topic.name));
-  } else {
-    writer_->create_topic(topic);
+  {
+    std::shared_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+    if (should_abort()) {
+      return;
+    }
+    if (record_options_.repeat_transient_local_messages.count(topic.name) > 0) {
+      writer_->create_transient_local_topic(
+        topic, record_options_.repeat_transient_local_messages.at(topic.name));
+    } else {
+      writer_->create_topic(topic);
+    }
+  }
+  if (should_abort()) {
+    return;
   }
 
   rosbag2_storage::Rosbag2QoS subscription_qos{subscription_qos_for_topic(topic.name)};
+  if (should_abort()) {
+    return;
+  }
 
   auto subscription = create_subscription(topic.name, topic.type, subscription_qos);
   if (subscription) {
+    if (should_abort()) {
+      subscription->disable_callbacks();
+      return;
+    }
     {
       std::lock_guard<std::mutex> subscriptions_lock(subscriptions_mutex_);
+      if (should_abort()) {
+        subscription->disable_callbacks();
+        return;
+      }
       subscriptions_.insert({topic.name, subscription});
     }
     std::optional<size_t> repeat_tl_depth =
@@ -1923,7 +2086,10 @@ void RecorderImpl::subscribe_topic(const rosbag2_storage::TopicMetadata & topic)
     }
 
   } else {
-    writer_->remove_topic(topic);
+    std::shared_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+    if (!should_abort()) {
+      writer_->remove_topic(topic);
+    }
   }
 }
 
@@ -2002,10 +2168,15 @@ RecorderImpl::create_subscription(
       return std::make_pair(send_timestamp, recv_timestamp);
     };
   // Track a received message for timestamp-based resume and split requests. Returns whether the
-  // message should be written, which is false while recording is paused.
+  // message should be written, which is false while recording is paused or stopping.
   auto on_message_received =
     [this, topic_name](rcutils_time_point_value_t send_timestamp,
     rcutils_time_point_value_t recv_timestamp) {
+      if (!writer_open_.load(std::memory_order_acquire) ||
+        stopping_.load(std::memory_order_acquire))
+      {
+        return false;
+      }
       last_seen_timestamps_.update(topic_name, send_timestamp, recv_timestamp);
       handle_pending_resume_request(topic_name, send_timestamp, recv_timestamp);
       return !paused_.load();
@@ -2013,9 +2184,19 @@ RecorderImpl::create_subscription(
   auto write_serialized_message =
     [this, topic_name, topic_type](std::shared_ptr<const rclcpp::SerializedMessage> message,
     rcutils_time_point_value_t send_timestamp, rcutils_time_point_value_t recv_timestamp) {
-      writer_->write(std::move(message), topic_name, topic_type, recv_timestamp, send_timestamp);
-      // Handle pending bag split request if it is existing
-      handle_pending_bag_split_request(topic_name, send_timestamp, recv_timestamp);
+      {
+        std::shared_lock<std::shared_mutex> writer_lock(writer_lifecycle_mutex_);
+        if (!writer_open_.load(std::memory_order_relaxed) ||
+          stopping_.load(std::memory_order_acquire))
+        {
+          return;
+        }
+        writer_->write(std::move(message), topic_name, topic_type, recv_timestamp, send_timestamp);
+      }
+      if (!stopping_.load(std::memory_order_acquire)) {
+        // Handle pending bag split request if it is existing
+        handle_pending_bag_split_request(topic_name, send_timestamp, recv_timestamp);
+      }
     };
 
   auto subscription_callback =
