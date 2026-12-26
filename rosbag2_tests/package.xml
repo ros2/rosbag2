@@ -20,6 +20,7 @@
   <test_depend>ament_cmake_ros</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
+  <test_depend>rcl</test_depend>
   <test_depend>rclcpp</test_depend>
   <test_depend>rcpputils</test_depend>
   <test_depend>ros2bag</test_depend>

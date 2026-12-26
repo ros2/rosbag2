@@ -14,6 +14,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_ros_core</buildtool_depend>
 
+  <depend>pluginlib</depend>
   <depend>rcpputils</depend>
   <depend>rcutils</depend>
   <depend>rosbag2_cpp</depend>
@@ -24,6 +25,7 @@
   <test_depend>ament_lint_common</test_depend>
   <test_depend>rclcpp</test_depend>
   <test_depend>rosbag2_test_common</test_depend>
+  <test_depend>rosidl_runtime_c</test_depend>
   <test_depend>test_msgs</test_depend>
 
   <export>
