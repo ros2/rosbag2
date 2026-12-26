@@ -23,6 +23,7 @@
 #include <gmock/gmock.h>
 
 #include <algorithm>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -38,9 +39,9 @@
 #include "rosbag2_storage/metadata_io.hpp"
 #include "rosbag2_storage/topic_metadata.hpp"
 
-using namespace testing;  // NOLINT
+#include "rosbag2_test_common/temporary_directory_fixture.hpp"
 
-class ReindexTestFixture : public Test
+class ReindexTestFixture : public rosbag2_test_common::TemporaryDirectoryFixture
 {
 public:
   ReindexTestFixture()
@@ -54,7 +55,22 @@ public:
 };
 
 TEST_F(ReindexTestFixture, test_multiple_files) {
-  auto bag_dir = database_path / "multiple_files";
+  auto metadata_io = std::make_unique<rosbag2_storage::MetadataIo>();
+  auto target_metadata = metadata_io->read_metadata((target_dir / "multiple_files").string());
+  auto source_dir = database_path / "multiple_files";
+  auto bag_dir = rcpputils::fs::path(temporary_dir_path_);
+  for (const auto & filename : target_metadata.relative_file_paths) {
+    std::ifstream input((source_dir / filename).string(), std::ios::binary);
+    std::ofstream output((bag_dir / filename).string(), std::ios::binary);
+    ASSERT_TRUE(input.is_open());
+    ASSERT_TRUE(output.is_open());
+    output << input.rdbuf();
+    ASSERT_TRUE(output.good());
+  }
+
+  auto generated_file = bag_dir / "metadata.yaml";
+  ASSERT_FALSE(generated_file.exists());
+
   std::unique_ptr<rosbag2_cpp::Reindexer> reindexer =
     std::make_unique<rosbag2_cpp::Reindexer>();
 
@@ -64,13 +80,9 @@ TEST_F(ReindexTestFixture, test_multiple_files) {
 
   reindexer->reindex(so);
 
-  auto generated_file = rcpputils::fs::path(bag_dir) / "metadata.yaml";
   EXPECT_TRUE(generated_file.exists());
 
-  auto metadata_io = std::make_unique<rosbag2_storage::MetadataIo>();
   auto generated_metadata = metadata_io->read_metadata(bag_dir.string());
-  auto target_metadata = metadata_io->read_metadata((target_dir / "multiple_files").string());
-
   EXPECT_EQ(generated_metadata.version, target_metadata.version);
 
   for (const auto & gen_rel_path : generated_metadata.relative_file_paths) {
@@ -105,9 +117,5 @@ TEST_F(ReindexTestFixture, test_multiple_files) {
         }
       ) != target_metadata.topics_with_message_count.end()
     );
-  }
-
-  if (generated_file.exists()) {
-    remove(generated_file);
   }
 }

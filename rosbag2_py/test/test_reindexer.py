@@ -22,6 +22,7 @@
 
 import os
 from pathlib import Path
+import shutil
 
 from common import get_rosbag_options
 import rosbag2_py
@@ -29,17 +30,17 @@ import rosbag2_py
 RESOURCES_PATH = Path(os.environ['ROSBAG2_PY_TEST_RESOURCES_DIR'])
 
 
-def test_reindexer_multiple_files():
-    bag_path = RESOURCES_PATH / 'reindex_test_bags' / 'multiple_files'
-    result_path = bag_path / 'metadata.yaml'
+def test_reindexer_multiple_files(tmp_path):
+    source_dir = RESOURCES_PATH / 'reindex_test_bags' / 'multiple_files'
+    for bag_file in source_dir.iterdir():
+        if bag_file.name != 'metadata.yaml':
+            shutil.copyfile(bag_file, tmp_path / bag_file.name)
 
-    storage_options, converter_options = get_rosbag_options(str(bag_path))
+    result_path = tmp_path / 'metadata.yaml'
+    assert not result_path.exists()
+
+    storage_options, converter_options = get_rosbag_options(str(tmp_path))
     reindexer = rosbag2_py.Reindexer()
     reindexer.reindex(storage_options)
 
-    assert(result_path.exists())
-
-    try:
-        result_path.unlink()
-    except FileNotFoundError:
-        pass
+    assert result_path.exists()
