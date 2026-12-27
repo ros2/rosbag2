@@ -235,6 +235,24 @@ if(BUILD_TESTING)
   endfunction()
   call_for_each_rmw_implementation(test_play_publish_clock_for_rmw_implementation)
 
+  ament_add_gmock_executable(test_play_sim_time test/rosbag2_transport/test_play_sim_time.cpp)
+  target_link_libraries(test_play_sim_time
+    ament_cmake_ros_core::ament_ros_defaults
+    rosbag2_transport
+    test_msgs::test_msgs
+    rosbag2_test_common::rosbag2_test_common
+  )
+  function(test_play_sim_time_for_rmw_implementation)
+    set(rmw_implementation_env_var RMW_IMPLEMENTATION=${rmw_implementation})
+    append_evars_if_rmw_zenoh(rmw_implementation_env_var ${rmw_implementation})
+
+    ament_add_ros_isolated_gmock_test(test_play_sim_time
+      TEST_NAME test_play_sim_time${target_suffix}
+      ENV ${rmw_implementation_env_var}
+    )
+  endfunction()
+  call_for_each_rmw_implementation(test_play_sim_time_for_rmw_implementation)
+
   ament_add_gmock_executable(test_play_timing test/rosbag2_transport/test_play_timing.cpp)
   target_link_libraries(test_play_timing
     ament_cmake_ros_core::ament_ros_defaults

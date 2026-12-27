@@ -185,6 +185,7 @@ TEST_P(ComposablePlayerTests, player_can_parse_parameters_from_file) {
   };
   EXPECT_EQ(play_options.topic_qos_profile_overrides, topic_qos_profile_overrides);
   EXPECT_EQ(play_options.loop, false);
+  EXPECT_EQ(play_options.use_sim_time, false);
   EXPECT_EQ(play_options.clock_publish_frequency, 19.0);
   std::vector<std::string> clock_trigger_topics {"/triggers/clock"};
   EXPECT_EQ(play_options.clock_trigger_topics, clock_trigger_topics);
@@ -219,6 +220,19 @@ TEST_P(ComposablePlayerTests, player_can_parse_parameters_from_file) {
     std::pair{"key2", "value2"}
   };
   EXPECT_EQ(storage_options[0].custom_data, custom_data);
+}
+
+TEST_P(ComposablePlayerTests, player_can_enable_use_sim_time_with_a_parameter) {
+  rclcpp::NodeOptions opts;
+  opts.append_parameter_override("storage.storage_id", GetParam());
+  opts.append_parameter_override(
+    "storage.uri",
+    (fs::path(_SRC_RESOURCES_DIR_PATH) / GetParam() / "test_bag_for_seek").generic_string());
+  opts.append_parameter_override("play.use_sim_time", true);
+
+  auto player = std::make_shared<MockPlayer>("player_use_sim_time_node", opts);
+
+  EXPECT_TRUE(player->get_play_options().use_sim_time);
 }
 
 TEST_P(ComposablePlayerIntegrationTests, player_can_automatically_play_file_after_composition) {

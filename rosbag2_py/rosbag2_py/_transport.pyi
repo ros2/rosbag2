@@ -52,6 +52,7 @@ class PlayOptions:
     topic_qos_profile_overrides: dict
     topic_remapping_options: list[str]
     topics_to_filter: list[str]
+    use_sim_time: bool
     wait_acked_timeout: int
     def __init__(self) -> None: ...
 

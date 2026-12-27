@@ -46,6 +46,7 @@ Node convert<rosbag2_transport::PlayOptions>::encode(
   node["clock_publish_frequency"] = play_options.clock_publish_frequency;
   node["clock_publish_on_topic_publish"] = play_options.clock_publish_on_topic_publish;
   node["clock_trigger_topics"] = play_options.clock_trigger_topics;
+  node["use_sim_time"] = play_options.use_sim_time;
   node["delay"] = play_options.delay;
   node["playback_duration"] = play_options.playback_duration;
   node["playback_until_timestamp"] = YAML::convert<rclcpp::Duration>::encode(
@@ -96,6 +97,8 @@ bool convert<rosbag2_transport::PlayOptions>::decode(
 
   optional_assign<std::vector<std::string>>(
     node, "clock_trigger_topics", play_options.clock_trigger_topics);
+
+  optional_assign<bool>(node, "use_sim_time", play_options.use_sim_time);
 
   optional_assign<rclcpp::Duration>(node, "delay", play_options.delay);
   optional_assign<rclcpp::Duration>(node, "playback_duration", play_options.playback_duration);

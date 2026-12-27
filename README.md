@@ -448,6 +448,31 @@ For more options, run with `--help`.
 
 When fixed-frequency `/clock` publication is enabled with `--clock` or the `play.clock_publish_frequency` node parameter, `/clock` is published only while a playback session is active. If the Player node remains alive after playback finishes or is stopped, clock publication stops. Starting another playback session restarts it. Pausing playback does not end the session; fixed-frequency updates continue with the paused time.
 
+#### Playing against an external clock
+
+By default the player decides when to publish a message from the system clock.
+To play a bag against the time published on `/clock` instead, for example the time of a running simulation, use `--use-sim-time` (or the `play.use_sim_time` node parameter):
+
+```bash
+ros2 bag play my_bag --use-sim-time
+```
+
+A message is published once `/clock` reaches its timestamp in the bag.
+The timestamps in the bag are used as they are, so the bag has to be recorded against the same time as the one on `/clock`, for example by recording in the simulation with `--use-sim-time`.
+Until the first `/clock` message arrives, or whenever `/clock` stops, the player waits, and logs a warning once `/clock` has not moved for two seconds.
+If `/clock` is already past some messages when playback starts, those messages are published immediately.
+If `/clock` jumps backwards, for example when the simulation is reset, the player logs a warning and waits for `/clock` to reach the next message.
+The `/clock` topic stored in the bag is not played.
+
+This mode is independent of the `use_sim_time` parameter of the player node.
+
+Because time belongs to `/clock`, some options do not apply:
+
+* `--rate`, `--start-paused`, `--loop`, `--message-order sent`, `--clock`, `--clock-topics` and `--clock-topics-all` are rejected.
+* Pause, resume, play next, seek and the rate controls are ignored.
+* `--start-offset`, `--playback-duration` and `--playback-until-*` work as usual, in bag time.
+  `--delay` is still a wait on the system clock.
+
 #### Playback action messages as action client
 
 If you want Rosbag2 to replay recorded action messages in the role of an action client, you need to specify the --send-actions-as-client parameter.
