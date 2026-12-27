@@ -167,6 +167,31 @@ public:
     return true;
   }
 
+  // Make sure the player has seen the time before it starts playing, so that it does not depend
+  // on how fast the sample travels.
+  void publish_clock_ms_until_player_has(
+    const std::shared_ptr<MockPlayer> & player, int64_t milliseconds)
+  {
+    ASSERT_TRUE(
+      wait_for(
+        [this, &player, milliseconds]() {
+          publish_clock_ms(milliseconds);
+          return player->get_clock()->now().nanoseconds() >= milliseconds * 1'000'000;
+        }));
+  }
+
+  // Same, for an exact time, to be sure that a step backwards has reached the player.
+  void publish_clock_ms_until_player_is_at(
+    const std::shared_ptr<MockPlayer> & player, int64_t milliseconds)
+  {
+    ASSERT_TRUE(
+      wait_for(
+        [this, &player, milliseconds]() {
+          publish_clock_ms(milliseconds);
+          return player->get_clock()->now().nanoseconds() == milliseconds * 1'000'000;
+        }));
+  }
+
   template<typename Predicate>
   bool wait_for(Predicate predicate)
   {
@@ -221,17 +246,32 @@ TEST_F(PlaySimTimeFixture, messages_are_released_as_the_clock_reaches_their_time
   EXPECT_THAT(received_values_, ElementsAre(0, 1, 2));
 }
 
-TEST_F(PlaySimTimeFixture, a_clock_that_is_already_past_the_messages_releases_them_at_once)
+TEST_F(PlaySimTimeFixture, joining_in_the_middle_of_the_bag_continues_from_the_clock)
+{
+  auto player = make_player(5);
+  start_spinning(player);
+
+  // Messages 0, 1 and 2 are due, the clock is between messages 2 and 3.
+  publish_clock_ms_until_player_has(player, kBagStartMs + 2 * kMessageSpacingMs + 50);
+  player->play();
+
+  // Nothing is published for the part of the bag that the clock has already passed.
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + 3 * kMessageSpacingMs, 1));
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + 4 * kMessageSpacingMs, 2));
+  player->wait_for_playback_to_finish();
+  EXPECT_THAT(received_values_, ElementsAre(3, 4));
+}
+
+TEST_F(PlaySimTimeFixture, a_clock_past_the_end_of_the_bag_ends_playback)
 {
   auto player = make_player(3);
   start_spinning(player);
 
-  publish_clock_ms(kBagStartMs + 10 * kMessageSpacingMs);
+  publish_clock_ms_until_player_has(player, kBagStartMs + 100 * kMessageSpacingMs);
   player->play();
 
-  ASSERT_TRUE(wait_for_received(3));
-  player->wait_for_playback_to_finish();
-  EXPECT_THAT(received_values_, ElementsAre(0, 1, 2));
+  EXPECT_TRUE(player->wait_for_playback_to_finish(kTimeout));
+  EXPECT_EQ(received_count_, 0u);
 }
 
 TEST_F(PlaySimTimeFixture, start_offset_is_applied_in_bag_time)
@@ -259,11 +299,10 @@ TEST_F(PlaySimTimeFixture, a_backwards_jump_of_the_clock_is_reported)
   start_spinning(player);
   player->play();
   ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs, 1));
-  publish_clock_ms(kBagStartMs + kMessageSpacingMs / 2);
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + kMessageSpacingMs, 2));
 
-  // The simulation is reset to an earlier time.
   const auto warned = wait_for([this]() {
-        publish_clock_ms(kBagStartMs - 1000);
+        publish_clock_ms(kBagStartMs);
         std::lock_guard<std::mutex> lock(g_warnings_mutex);
         for (const auto & warning : g_warnings) {
           if (warning.find("jumped backwards") != std::string::npos) {
@@ -273,10 +312,68 @@ TEST_F(PlaySimTimeFixture, a_backwards_jump_of_the_clock_is_reported)
         return false;
       });
   EXPECT_TRUE(warned);
+}
 
-  // Playback goes on once the clock reaches the next message again.
+TEST_F(PlaySimTimeFixture, a_backwards_jump_to_the_middle_of_the_bag_plays_from_there_again)
+{
+  auto player = make_player(5);
+  start_spinning(player);
+  player->play();
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs, 1));
   ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + kMessageSpacingMs, 2));
-  EXPECT_THAT(received_values_, ElementsAre(0, 1));
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + 2 * kMessageSpacingMs, 3));
+
+  // Message 1 is due at the new time, so it is published again right away.
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + kMessageSpacingMs, 4));
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + 2 * kMessageSpacingMs, 5));
+  EXPECT_THAT(received_values_, ElementsAre(0, 1, 2, 1, 2));
+}
+
+TEST_F(PlaySimTimeFixture, a_backwards_jump_before_the_bag_plays_it_again_from_the_start)
+{
+  auto player = make_player(3);
+  start_spinning(player);
+  player->play();
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs, 1));
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + kMessageSpacingMs, 2));
+
+  // The simulation is reset to zero, which is before the bag begins.
+  publish_clock_ms_until_player_is_at(player, 0);
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs, 3));
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + kMessageSpacingMs, 4));
+  EXPECT_THAT(received_values_, ElementsAre(0, 1, 0, 1));
+}
+
+TEST_F(PlaySimTimeFixture, a_backwards_jump_before_the_start_offset_plays_from_the_offset)
+{
+  play_options_.start_offset = kMessageSpacingMs * 1'000'000;
+  auto player = make_player(4);
+  start_spinning(player);
+  player->play();
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + kMessageSpacingMs, 1));
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + 2 * kMessageSpacingMs, 2));
+
+  publish_clock_ms_until_player_is_at(player, 0);
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + kMessageSpacingMs, 3));
+  EXPECT_THAT(received_values_, ElementsAre(1, 2, 1));
+}
+
+TEST_F(PlaySimTimeFixture, a_small_backwards_step_does_not_publish_anything_twice)
+{
+  auto player = make_player(3);
+  start_spinning(player);
+  player->play();
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs, 1));
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + kMessageSpacingMs, 2));
+
+  publish_clock_ms_until_player_has(player, kBagStartMs + kMessageSpacingMs + 50);
+  // The step back stays after the last message that was published.
+  publish_clock_ms_until_player_is_at(player, kBagStartMs + kMessageSpacingMs + 20);
+  std::this_thread::sleep_for(200ms);
+  EXPECT_EQ(received_count_, 2u);
+
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + 2 * kMessageSpacingMs, 3));
+  EXPECT_THAT(received_values_, ElementsAre(0, 1, 2));
 }
 
 TEST_F(PlaySimTimeFixture, stop_returns_while_the_clock_is_stalled)
@@ -313,6 +410,7 @@ TEST_F(PlaySimTimeFixture, pause_and_seek_are_refused)
   // A seek that was honoured would skip the first two messages.
   player->seek((kBagStartMs + 2 * kMessageSpacingMs) * 1'000'000);
 
+  ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs, 1));
   ASSERT_TRUE(publish_clock_ms_until_received(kBagStartMs + 2 * kMessageSpacingMs, 3));
   EXPECT_THAT(received_values_, ElementsAre(0, 1, 2));
 }

@@ -460,8 +460,10 @@ ros2 bag play my_bag --use-sim-time
 A message is published once `/clock` reaches its timestamp in the bag.
 The timestamps in the bag are used as they are, so the bag has to be recorded against the same time as the one on `/clock`, for example by recording in the simulation with `--use-sim-time`.
 Until the first `/clock` message arrives, or whenever `/clock` stops, the player waits, and logs a warning once `/clock` has not moved for two seconds.
-If `/clock` is already past some messages when playback starts, those messages are published immediately.
-If `/clock` jumps backwards, for example when the simulation is reset, the player logs a warning and waits for `/clock` to reach the next message.
+If `/clock` is already inside the bag when playback starts, for example when joining a simulation that has been running for a while, playback continues from the time of `/clock` and the earlier part of the bag is skipped.
+This is decided once, when playback starts. If the first `/clock` message arrives later, the messages that are already due at that point are published immediately.
+If `/clock` jumps backwards, for example when the simulation is reset, the player logs a warning and plays the bag again from the new time, or from the beginning if the new time is before the start.
+A jump backwards after the last message has been published does not restart playback.
 The `/clock` topic stored in the bag is not played.
 
 This mode is independent of the `use_sim_time` parameter of the player node.

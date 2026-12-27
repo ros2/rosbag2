@@ -197,6 +197,10 @@ public:
   /// \param time_point Time point in ROS playback timeline.
   void seek(rcutils_time_point_value_t time_point);
 
+  /// Move playback to the given time. Unlike seek(), also usable by the player itself while it
+  /// follows /clock.
+  void seek_playback(rcutils_time_point_value_t time_point);
+
   /// \brief Adding callable object as handler for pre-callback on play message.
   /// \param callback Callable which will be called before next message will be published.
   /// \note In case of registering multiple callbacks later-registered callbacks will be called
@@ -1040,6 +1044,11 @@ void PlayerImpl::seek(rcutils_time_point_value_t time_point)
   if (ignored_when_following_clock("seek")) {
     return;
   }
+  seek_playback(time_point);
+}
+
+void PlayerImpl::seek_playback(rcutils_time_point_value_t time_point)
+{
   rcpputils::unique_lock<std::mutex> is_in_playback_lk(is_in_playback_mutex_);
   if (!is_in_playback_) {
     RCLCPP_WARN(owner_->get_logger(), "Called seek, but player is not playing.");
@@ -1344,6 +1353,26 @@ void PlayerImpl::play_messages_from_queue()
   }
   ready_to_play_from_queue_cv_.notify_all();
 
+  // Timestamp of the last message published, used to tell whether a backward jump of /clock
+  // reaches back to messages that were already played.
+  rcutils_time_point_value_t last_published_timestamp =
+    std::numeric_limits<rcutils_time_point_value_t>::min();
+  if (play_options_.use_sim_time) {
+    clock_jumped_back_ = false;
+    const auto clock_time = clock_->now();
+    if (clock_time > starting_time_) {
+      // Joining a simulation that is already running. Continue from where it is instead of
+      // publishing everything that is already due in one burst.
+      if (clock_time > readers_->get_latest_timestamp()) {
+        RCLCPP_WARN_STREAM(
+          owner_->get_logger(),
+          "ROS time on /clock (" << clock_time << " ns) is already past the end of the bag.");
+      }
+      seek_playback(clock_time);
+      last_published_timestamp = clock_time - 1;
+    }
+  }
+
   // While we haven't stopped playing, try to play messages and wait for a potential request to play
   // the next message.
   std::unique_lock<std::mutex> main_play_loop_lk(main_play_loop_mutex_);
@@ -1387,10 +1416,18 @@ void PlayerImpl::play_messages_from_queue()
           break;
         }
         if (play_options_.use_sim_time) {
-          if (clock_jumped_back_.exchange(false)) {
-            RCLCPP_WARN(
-              owner_->get_logger(),
-              "ROS time on /clock jumped backwards. Waiting for it to reach the next message.");
+          if (clock_jumped_back_.exchange(false) && !stop_playback_) {
+            const auto resume_from = std::max(clock_->now(), starting_time_);
+            if (resume_from <= last_published_timestamp) {
+              // Messages at or after the new time were already published, play them again.
+              RCLCPP_WARN_STREAM(
+                owner_->get_logger(),
+                "ROS time on /clock jumped backwards, playing again from " << resume_from <<
+                  " ns.");
+              seek_playback(resume_from);
+              last_published_timestamp = resume_from - 1;
+              break;
+            }
           }
           // Tell the user why nothing is happening if /clock is missing or has stopped.
           const auto clock_time = clock_->now();
@@ -1437,6 +1474,7 @@ void PlayerImpl::play_messages_from_queue()
       // We shall respect shall_stop_at_timestamp() even do play_next in pause mode
       if (!shall_stop_at_timestamp(get_message_order_timestamp(message_ptr))) {
         message_published = publish_message(message_ptr);
+        last_published_timestamp = get_message_order_timestamp(message_ptr);
       }
 
       // If we tried to publish because of play_next(), jump the clock
