@@ -50,6 +50,7 @@ add_library(${PROJECT_NAME} SHARED
   src/rosbag2_cpp/cache/message_cache.cpp
   src/rosbag2_cpp/cache/circular_message_cache.cpp
   src/rosbag2_cpp/cache/transient_local_messages_cache.cpp
+  src/rosbag2_cpp/clocks/sim_time_player_clock.cpp
   src/rosbag2_cpp/clocks/time_controller_clock.cpp
   src/rosbag2_cpp/converter.cpp
   src/rosbag2_cpp/info.cpp
@@ -305,6 +306,12 @@ if(BUILD_TESTING)
       ${PROJECT_NAME}
       rosbag2_storage::rosbag2_storage
     )
+  endif()
+
+  ament_add_gmock(test_sim_time_player_clock
+    test/rosbag2_cpp/test_sim_time_player_clock.cpp)
+  if(TARGET test_sim_time_player_clock)
+    target_link_libraries(test_sim_time_player_clock ament_cmake_ros_core::ament_ros_defaults ${PROJECT_NAME})
   endif()
 
   ament_add_gmock(test_time_controller_clock
