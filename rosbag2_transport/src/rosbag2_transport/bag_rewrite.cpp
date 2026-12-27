@@ -15,6 +15,8 @@
 #include "rosbag2_transport/bag_rewrite.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -179,9 +181,20 @@ void perform_rewrite(
 
   auto topic_outputs = setup_topic_filtering(input_bags, output_bags);
 
+  // The total message count of the input bags, from their metadata, is the
+  // reference for reporting rewrite progress to the user. Note that with
+  // start/end time filtering the loop below may process fewer messages than
+  // the total, in which case the reported progress stops short of 100%.
+  uint64_t total_messages = 0;
+  for (const auto & input_bag : input_bags) {
+    total_messages += input_bag.first->get_metadata().message_count;
+  }
+
   std::vector<std::shared_ptr<rosbag2_storage::SerializedBagMessage>> next_messages;
   next_messages.resize(input_bags.size(), nullptr);
 
+  uint64_t processed_messages = 0;
+  int last_reported_percent = -1;
   std::shared_ptr<rosbag2_storage::SerializedBagMessage> next_msg;
   while ((next_msg = get_next(input_bags, next_messages))) {
     auto iterator = topic_outputs.find(next_msg->topic_name);
@@ -190,6 +203,18 @@ void perform_rewrite(
         writer->write(next_msg);
       }
     }
+    ++processed_messages;
+    if (total_messages > 0) {
+      const int percent = static_cast<int>(processed_messages * 100 / total_messages);
+      if (percent != last_reported_percent) {
+        last_reported_percent = percent;
+        std::cout << "\rRewriting: " << percent << "% (" << processed_messages << "/" <<
+          total_messages << " messages)" << std::flush;
+      }
+    }
+  }
+  if (total_messages > 0) {
+    std::cout << std::endl;
   }
 }
 
