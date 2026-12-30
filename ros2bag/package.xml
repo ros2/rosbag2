@@ -13,6 +13,10 @@
   <maintainer email="ros-tooling@googlegroups.com">ROS Tooling Working Group</maintainer>
   <license>Apache-2.0</license>
 
+  <url type="website">https://docs.ros.org/en/rolling/p/ros2bag/</url>
+  <url type="repository">https://github.com/ros2/rosbag2</url>
+  <url type="bugtracker">https://github.com/ros2/rosbag2/issues</url>
+
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rclpy</exec_depend>
@@ -33,5 +37,6 @@
 
   <export>
     <build_type>ament_python</build_type>
+    <rosdoc2>rosdoc2.yaml</rosdoc2>
   </export>
 </package>
