@@ -286,6 +286,27 @@ TEST_F(SequentialWriterTest, remove_topic_does_not_throw_if_writer_not_open) {
   EXPECT_NO_THROW(writer_->remove_topic(topic_metadata));
 }
 
+TEST_F(SequentialWriterTest, create_topic_distinguishes_empty_definition_from_not_found) {
+  using rosbag2_storage::MessageDefinition;
+  using rosbag2_storage::TopicMetadata;
+  EXPECT_CALL(
+    *storage_, create_topic(
+      Field(&TopicMetadata::name, "empty"),
+      AllOf(
+        Field(&MessageDefinition::encoding, "ros2msg"),
+        Field(&MessageDefinition::encoded_message_definition, ""))));
+  EXPECT_CALL(
+    *storage_, create_topic(
+      Field(&TopicMetadata::name, "not_found"), Field(&MessageDefinition::encoding, "")));
+
+  writer_ = std::make_unique<rosbag2_cpp::Writer>(
+    std::make_unique<rosbag2_cpp::writers::SequentialWriter>(
+      std::move(storage_factory_), converter_factory_, std::move(metadata_io_)));
+  writer_->open(storage_options_, {"rmw_format", "rmw_format"});
+  writer_->create_topic({0u, "empty", "std_msgs/msg/Empty", "rmw_format", {}, ""});
+  writer_->create_topic({1u, "not_found", "std_msgs/msg/NotInstalled", "rmw_format", {}, ""});
+}
+
 TEST_F(SequentialWriterTest, topics_persist_between_close_and_open) {
   auto sequential_writer = std::make_unique<rosbag2_cpp::writers::SequentialWriter>(
     std::move(storage_factory_), converter_factory_, std::move(metadata_io_));
