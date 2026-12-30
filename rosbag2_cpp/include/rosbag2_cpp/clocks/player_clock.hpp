@@ -94,7 +94,7 @@ public:
   /**
    * Change the rate of the flow of time for the clock.
    * \param rate new rate of clock playback
-   * \bool false if rate is invalid for the clock implementation
+   * \return false if rate is invalid for the clock implementation
    */
   ROSBAG2_CPP_PUBLIC
   virtual bool set_rate(double rate) = 0;

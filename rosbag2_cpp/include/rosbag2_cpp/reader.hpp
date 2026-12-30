@@ -76,7 +76,7 @@ public:
    * For specifications, please see \sa open, which let's you specify
    * more storage and converter options.
    *
-   * \param storage_uri URI of the storage to open.
+   * \param uri URI of the storage to open.
    **/
   void open(const std::string & uri);
 
@@ -192,7 +192,8 @@ public:
   /**
    * Ask bagfile for all message definitions that were recorded.
    *
-   * \param[out] vector of message definitions to fill. Existing data will be overwritten.
+   * \param[out] definitions vector of message definitions to fill. Existing data will be
+   *   overwritten.
    * \throws runtime_error if the Reader is not open.
    */
   void get_all_message_definitions(std::vector<rosbag2_storage::MessageDefinition> & definitions);
