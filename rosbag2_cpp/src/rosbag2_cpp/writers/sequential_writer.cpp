@@ -258,9 +258,8 @@ void SequentialWriter::create_topic(const rosbag2_storage::TopicMetadata & topic
   rosbag2_storage::MessageDefinition definition =
     message_definitions_.get_full_text_ext(topic_with_type.type, topic_with_type.name);
 
-  if (definition.encoded_message_definition.empty() ||
-    definition.encoding.empty() || definition.encoding == "unknown")
-  {
+  // Note: The definition of a message without fields, e.g. std_msgs/msg/Empty, is an empty text.
+  if (definition.encoding.empty() || definition.encoding == "unknown") {
     ROSBAG2_CPP_LOG_WARN("Message definition for topic '%s' with type '%s' not found. "
       "Message definition will be left empty in bag.",
       topic_with_type.name.c_str(), topic_with_type.type.c_str());
