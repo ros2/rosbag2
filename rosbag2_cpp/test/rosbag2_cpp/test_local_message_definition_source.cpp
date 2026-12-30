@@ -135,6 +135,32 @@ std::vector<std::string> unresolvable_field_types(const std::string & text)
   }
   return unresolvable;
 }
+
+/// Section headers ("MSG: <name>") and complex field types of a ros2msg definition which use
+/// more than one '/' (invalid .msg syntax, e.g. "pkg/action/Foo" instead of "pkg/Foo").
+std::vector<std::string> invalid_msg_type_names(const std::string & text)
+{
+  static const std::regex field_regex{
+    R"(^\s*([a-zA-Z][a-zA-Z0-9_/]*)(?:<=[0-9]+)?(?:\[[^\]]*\])?\s+[a-zA-Z])"};
+  auto has_multiple_slashes = [](const std::string & s) {
+      const auto first = s.find('/');
+      return first != std::string::npos && s.find('/', first + 1) != std::string::npos;
+    };
+  std::vector<std::string> invalid;
+  for (const auto & [header, body] : split_sections(text)) {
+    if (header.rfind("MSG: ", 0) == 0 && has_multiple_slashes(header.substr(5))) {
+      invalid.push_back(header);
+    }
+    std::istringstream stream(body);
+    for (std::string line; std::getline(stream, line); ) {
+      std::smatch match;
+      if (std::regex_search(line, match, field_regex) && has_multiple_slashes(match[1].str())) {
+        invalid.push_back(match[1].str());
+      }
+    }
+  }
+  return invalid;
+}
 }  // namespace
 
 TEST(test_local_message_definition_source, can_find_idl_includes)
@@ -271,26 +297,26 @@ TEST(test_local_message_definition_source, can_find_srv_event_deps_in_msg)
   EXPECT_THAT(
     section_headers(text), ElementsAre(
       "",
-      "MSG: rosbag2_test_msgdefs/srv/ComplexSrvMsg_Request",
+      "MSG: rosbag2_test_msgdefs/ComplexSrvMsg_Request",
       "MSG: rosbag2_test_msgdefs/BasicMsg",
-      "MSG: rosbag2_test_msgdefs/srv/ComplexSrvMsg_Response",
-      "MSG: service_msgs/msg/ServiceEventInfo",
+      "MSG: rosbag2_test_msgdefs/ComplexSrvMsg_Response",
+      "MSG: service_msgs/ServiceEventInfo",
       "MSG: builtin_interfaces/Time")) << text;
   // The top-level definition describes the service event message published on the topic.
   EXPECT_EQ(
     section_body(text, ""),
-    "service_msgs/msg/ServiceEventInfo info\n"
-    "rosbag2_test_msgdefs/srv/ComplexSrvMsg_Request[<=1] request\n"
-    "rosbag2_test_msgdefs/srv/ComplexSrvMsg_Response[<=1] response\n");
+    "service_msgs/ServiceEventInfo info\n"
+    "rosbag2_test_msgdefs/ComplexSrvMsg_Request[<=1] request\n"
+    "rosbag2_test_msgdefs/ComplexSrvMsg_Response[<=1] response\n");
   EXPECT_EQ(
-    section_body(text, "MSG: rosbag2_test_msgdefs/srv/ComplexSrvMsg_Request"),
+    section_body(text, "MSG: rosbag2_test_msgdefs/ComplexSrvMsg_Request"),
     "rosbag2_test_msgdefs/BasicMsg req\n");
   EXPECT_EQ(
-    section_body(text, "MSG: rosbag2_test_msgdefs/srv/ComplexSrvMsg_Response"),
+    section_body(text, "MSG: rosbag2_test_msgdefs/ComplexSrvMsg_Response"),
     "rosbag2_test_msgdefs/BasicMsg resp\n");
   EXPECT_EQ(section_body(text, "MSG: rosbag2_test_msgdefs/BasicMsg"), "float32 c\n");
   EXPECT_THAT(
-    section_body(text, "MSG: service_msgs/msg/ServiceEventInfo").value_or(""),
+    section_body(text, "MSG: service_msgs/ServiceEventInfo").value_or(""),
     HasSubstr("builtin_interfaces/Time stamp\n"));
 }
 
@@ -411,8 +437,8 @@ TEST(test_local_message_definition_source, can_find_generated_type_definitions_i
 
 TEST(test_local_message_definition_source, qualifies_bare_field_types_of_srv)
 {
-  // Types of the same package used without package name in the .srv file are qualified, since
-  // parsers resolve them relative to the namespace of the synthesized definition ("pkg/srv").
+  // Types of the same package used without package name in the .srv file are qualified so they
+  // resolve unambiguously even when the synthesized section is the top-level definition.
   LocalMessageDefinitionSource source;
   auto result = source.get_full_text_ext("rosbag2_test_msgdefs/srv/BareTypeSrvMsg_Event", "");
   EXPECT_EQ(result.encoding, "ros2msg");
@@ -420,61 +446,72 @@ TEST(test_local_message_definition_source, qualifies_bare_field_types_of_srv)
   EXPECT_THAT(
     section_headers(text), ElementsAre(
       "",
-      "MSG: rosbag2_test_msgdefs/srv/BareTypeSrvMsg_Request",
+      "MSG: rosbag2_test_msgdefs/BareTypeSrvMsg_Request",
       "MSG: rosbag2_test_msgdefs/BasicMsg",
-      "MSG: rosbag2_test_msgdefs/srv/BareTypeSrvMsg_Response",
-      "MSG: service_msgs/msg/ServiceEventInfo",
+      "MSG: rosbag2_test_msgdefs/BareTypeSrvMsg_Response",
+      "MSG: service_msgs/ServiceEventInfo",
       "MSG: builtin_interfaces/Time")) << text;
   EXPECT_EQ(
-    section_body(text, "MSG: rosbag2_test_msgdefs/srv/BareTypeSrvMsg_Request"),
+    section_body(text, "MSG: rosbag2_test_msgdefs/BareTypeSrvMsg_Request"),
     "# Types of the same package are used without package name\n"
     "rosbag2_test_msgdefs/BasicMsg req\n"
     "string<=8 label \"default\"\n");
   EXPECT_EQ(
-    section_body(text, "MSG: rosbag2_test_msgdefs/srv/BareTypeSrvMsg_Response"),
+    section_body(text, "MSG: rosbag2_test_msgdefs/BareTypeSrvMsg_Response"),
     "rosbag2_test_msgdefs/BasicMsg[] resp\n");
   EXPECT_THAT(unresolvable_field_types(text), IsEmpty()) << text;
+  EXPECT_THAT(invalid_msg_type_names(text), IsEmpty()) << text;
 }
 
 TEST(test_local_message_definition_source, qualifies_bare_field_types_of_action)
 {
   const std::string action_type = "rosbag2_test_msgdefs/action/BareTypeActionMsg";
+  const std::string short_action_type = "rosbag2_test_msgdefs/BareTypeActionMsg";
   LocalMessageDefinitionSource source;
   auto result = source.get_full_text_ext(action_type + "_SendGoal_Event", "");
   EXPECT_EQ(result.encoding, "ros2msg");
   EXPECT_EQ(
-    section_body(result.encoded_message_definition, "MSG: " + action_type + "_Goal"),
+    section_body(result.encoded_message_definition, "MSG: " + short_action_type + "_Goal"),
     "# Types of the same package are used without package name\n"
     "rosbag2_test_msgdefs/BasicMsg goal\n");
   EXPECT_THAT(unresolvable_field_types(result.encoded_message_definition), IsEmpty())
+    << result.encoded_message_definition;
+  EXPECT_THAT(invalid_msg_type_names(result.encoded_message_definition), IsEmpty())
     << result.encoded_message_definition;
 
   result = source.get_full_text_ext(action_type + "_GetResult_Event", "");
   EXPECT_EQ(result.encoding, "ros2msg");
   EXPECT_EQ(
-    section_body(result.encoded_message_definition, "MSG: " + action_type + "_Result"),
+    section_body(result.encoded_message_definition, "MSG: " + short_action_type + "_Result"),
     "rosbag2_test_msgdefs/BasicMsg[<=2] result\n");
   EXPECT_THAT(unresolvable_field_types(result.encoded_message_definition), IsEmpty())
+    << result.encoded_message_definition;
+  EXPECT_THAT(invalid_msg_type_names(result.encoded_message_definition), IsEmpty())
     << result.encoded_message_definition;
 
   result = source.get_full_text_ext(action_type + "_FeedbackMessage", "");
   EXPECT_EQ(result.encoding, "ros2msg");
   EXPECT_EQ(
-    section_body(result.encoded_message_definition, "MSG: " + action_type + "_Feedback"),
+    section_body(result.encoded_message_definition, "MSG: " + short_action_type + "_Feedback"),
     "rosbag2_test_msgdefs/BasicMsg feedback\n");
   EXPECT_THAT(unresolvable_field_types(result.encoded_message_definition), IsEmpty())
+    << result.encoded_message_definition;
+  EXPECT_THAT(invalid_msg_type_names(result.encoded_message_definition), IsEmpty())
     << result.encoded_message_definition;
 }
 
 TEST(test_local_message_definition_source, introspection_definitions_are_resolvable)
 {
-  // Every complex field type of the stored definitions must refer to exactly one definition.
+  // Every complex field type of the stored definitions must use valid .msg syntax ("pkg/Type" or
+  // "Type") and refer to exactly one definition.
   for (const std::string type : {
     "rosbag2_test_msgdefs/srv/BasicSrv_Event",
     "rosbag2_test_msgdefs/srv/ComplexSrvMsg_Event",
     "rosbag2_test_msgdefs/action/ComplexActionMsg_SendGoal_Event",
     "rosbag2_test_msgdefs/action/ComplexActionMsg_GetResult_Event",
     "rosbag2_test_msgdefs/action/ComplexActionMsg_FeedbackMessage",
+    "rosbag2_test_msgdefs/nested_sub_dir/action/BasicMsg_SendGoal_Event",
+    "rosbag2_test_msgdefs/nested_sub_dir/action/BasicMsg_FeedbackMessage",
     "action_msgs/srv/CancelGoal_Event",
     "action_msgs/msg/GoalStatusArray"})
   {
@@ -483,6 +520,8 @@ TEST(test_local_message_definition_source, introspection_definitions_are_resolva
     auto result = source.get_full_text_ext(type, "");
     EXPECT_EQ(result.encoding, "ros2msg");
     EXPECT_THAT(unresolvable_field_types(result.encoded_message_definition), IsEmpty())
+      << result.encoded_message_definition;
+    EXPECT_THAT(invalid_msg_type_names(result.encoded_message_definition), IsEmpty())
       << result.encoded_message_definition;
   }
 }
@@ -536,6 +575,7 @@ TEST(test_local_message_definition_source, can_find_srv_deps_in_idl)
 TEST(test_local_message_definition_source, can_find_action_deps_in_msg)
 {
   const std::string action_type = "rosbag2_test_msgdefs/action/ComplexActionMsg";
+  const std::string short_action_type = "rosbag2_test_msgdefs/ComplexActionMsg";
   LocalMessageDefinitionSource source;
 
   // Check action interface send_goal
@@ -548,27 +588,27 @@ TEST(test_local_message_definition_source, can_find_action_deps_in_msg)
     EXPECT_THAT(
       section_headers(text), ElementsAre(
         "",
-        "MSG: " + action_type + "_SendGoal_Request",
-        "MSG: " + action_type + "_Goal",
+        "MSG: " + short_action_type + "_SendGoal_Request",
+        "MSG: " + short_action_type + "_Goal",
         "MSG: rosbag2_test_msgdefs/BasicMsg",
         "MSG: unique_identifier_msgs/UUID",
-        "MSG: " + action_type + "_SendGoal_Response",
+        "MSG: " + short_action_type + "_SendGoal_Response",
         "MSG: builtin_interfaces/Time",
-        "MSG: service_msgs/msg/ServiceEventInfo")) << text;
+        "MSG: service_msgs/ServiceEventInfo")) << text;
     EXPECT_EQ(
       section_body(text, ""),
-      "service_msgs/msg/ServiceEventInfo info\n" +
-      action_type + "_SendGoal_Request[<=1] request\n" +
-      action_type + "_SendGoal_Response[<=1] response\n");
+      "service_msgs/ServiceEventInfo info\n" +
+      short_action_type + "_SendGoal_Request[<=1] request\n" +
+      short_action_type + "_SendGoal_Response[<=1] response\n");
     EXPECT_EQ(
-      section_body(text, "MSG: " + action_type + "_SendGoal_Request"),
-      "unique_identifier_msgs/UUID goal_id\n" + action_type + "_Goal goal\n");
+      section_body(text, "MSG: " + short_action_type + "_SendGoal_Request"),
+      "unique_identifier_msgs/UUID goal_id\n" + short_action_type + "_Goal goal\n");
     EXPECT_EQ(
-      section_body(text, "MSG: " + action_type + "_SendGoal_Response"),
+      section_body(text, "MSG: " + short_action_type + "_SendGoal_Response"),
       "bool accepted\n"
       "builtin_interfaces/Time stamp\n");
     EXPECT_EQ(
-      section_body(text, "MSG: " + action_type + "_Goal"),
+      section_body(text, "MSG: " + short_action_type + "_Goal"),
       "rosbag2_test_msgdefs/BasicMsg goal\n");
   }
 
@@ -581,26 +621,26 @@ TEST(test_local_message_definition_source, can_find_action_deps_in_msg)
     EXPECT_THAT(
       section_headers(text), ElementsAre(
         "",
-        "MSG: " + action_type + "_GetResult_Request",
+        "MSG: " + short_action_type + "_GetResult_Request",
         "MSG: unique_identifier_msgs/UUID",
-        "MSG: " + action_type + "_GetResult_Response",
-        "MSG: " + action_type + "_Result",
+        "MSG: " + short_action_type + "_GetResult_Response",
+        "MSG: " + short_action_type + "_Result",
         "MSG: rosbag2_test_msgdefs/BasicMsg",
-        "MSG: service_msgs/msg/ServiceEventInfo",
+        "MSG: service_msgs/ServiceEventInfo",
         "MSG: builtin_interfaces/Time")) << text;
     EXPECT_EQ(
       section_body(text, ""),
-      "service_msgs/msg/ServiceEventInfo info\n" +
-      action_type + "_GetResult_Request[<=1] request\n" +
-      action_type + "_GetResult_Response[<=1] response\n");
+      "service_msgs/ServiceEventInfo info\n" +
+      short_action_type + "_GetResult_Request[<=1] request\n" +
+      short_action_type + "_GetResult_Response[<=1] response\n");
     EXPECT_EQ(
-      section_body(text, "MSG: " + action_type + "_GetResult_Request"),
+      section_body(text, "MSG: " + short_action_type + "_GetResult_Request"),
       "unique_identifier_msgs/UUID goal_id\n");
     EXPECT_EQ(
-      section_body(text, "MSG: " + action_type + "_GetResult_Response"),
-      "int8 status\n" + action_type + "_Result result\n");
+      section_body(text, "MSG: " + short_action_type + "_GetResult_Response"),
+      "int8 status\n" + short_action_type + "_Result result\n");
     EXPECT_EQ(
-      section_body(text, "MSG: " + action_type + "_Result"),
+      section_body(text, "MSG: " + short_action_type + "_Result"),
       "rosbag2_test_msgdefs/BasicMsg result\n");
   }
 
@@ -612,10 +652,10 @@ TEST(test_local_message_definition_source, can_find_action_deps_in_msg)
     EXPECT_EQ(
       result.encoded_message_definition,
       "unique_identifier_msgs/UUID goal_id\n" +
-      action_type + "_Feedback feedback\n"
+      short_action_type + "_Feedback feedback\n"
       "\n"
       "================================================================================\n"
-      "MSG: " + action_type + "_Feedback\n"
+      "MSG: " + short_action_type + "_Feedback\n"
       "rosbag2_test_msgdefs/BasicMsg feedback\n"
       "\n"
       "================================================================================\n"
@@ -643,22 +683,22 @@ TEST(test_local_message_definition_source, can_find_action_cancel_goal_and_statu
     EXPECT_THAT(
       section_headers(text), ElementsAre(
         "",
-        "MSG: action_msgs/srv/CancelGoal_Request",
+        "MSG: action_msgs/CancelGoal_Request",
         "MSG: action_msgs/GoalInfo",
         "MSG: builtin_interfaces/Time",
         "MSG: unique_identifier_msgs/UUID",
-        "MSG: action_msgs/srv/CancelGoal_Response",
-        "MSG: service_msgs/msg/ServiceEventInfo")) << text;
+        "MSG: action_msgs/CancelGoal_Response",
+        "MSG: service_msgs/ServiceEventInfo")) << text;
     EXPECT_EQ(
       section_body(text, ""),
-      "service_msgs/msg/ServiceEventInfo info\n"
-      "action_msgs/srv/CancelGoal_Request[<=1] request\n"
-      "action_msgs/srv/CancelGoal_Response[<=1] response\n");
+      "service_msgs/ServiceEventInfo info\n"
+      "action_msgs/CancelGoal_Request[<=1] request\n"
+      "action_msgs/CancelGoal_Response[<=1] response\n");
     EXPECT_THAT(
-      section_body(text, "MSG: action_msgs/srv/CancelGoal_Request").value_or(""),
+      section_body(text, "MSG: action_msgs/CancelGoal_Request").value_or(""),
       HasSubstr("\naction_msgs/GoalInfo goal_info\n"));
     EXPECT_THAT(
-      section_body(text, "MSG: action_msgs/srv/CancelGoal_Response").value_or(""),
+      section_body(text, "MSG: action_msgs/CancelGoal_Response").value_or(""),
       HasSubstr("\naction_msgs/GoalInfo[] goals_canceling\n"));
 
     result = source.get_full_text_ext(

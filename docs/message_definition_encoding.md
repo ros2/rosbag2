@@ -75,11 +75,11 @@ definition for `my_msgs/srv/ExampleSrv_Event` (with `ExampleSrv` defined as abov
 form is:
 
 ```ini
-service_msgs/msg/ServiceEventInfo info
-my_msgs/srv/ExampleSrv_Request[<=1] request
-my_msgs/srv/ExampleSrv_Response[<=1] response
+service_msgs/ServiceEventInfo info
+my_msgs/ExampleSrv_Request[<=1] request
+my_msgs/ExampleSrv_Response[<=1] response
 ================================================================================
-MSG: my_msgs/srv/ExampleSrv_Request
+MSG: my_msgs/ExampleSrv_Request
 # defines a service message that includes a field of a custom message type
 my_msgs/BasicMsg request
 ================================================================================
@@ -87,10 +87,10 @@ MSG: my_msgs/BasicMsg
 # defines a message with a primitive type field
 float32 my_float
 ================================================================================
-MSG: my_msgs/srv/ExampleSrv_Response
+MSG: my_msgs/ExampleSrv_Response
 my_msgs/BasicMsg response
 ================================================================================
-MSG: service_msgs/msg/ServiceEventInfo
+MSG: service_msgs/ServiceEventInfo
 ...
 ```
 

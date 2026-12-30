@@ -85,12 +85,12 @@ def test_local_message_definition_source_can_find_srv_event_deps():
     assert result.encoding == 'ros2msg'
     assert result.topic_type == 'rosbag2_test_msgdefs/srv/ComplexSrvMsg_Event'
     assert result.encoded_message_definition.startswith(
-        'service_msgs/msg/ServiceEventInfo info\n'
-        'rosbag2_test_msgdefs/srv/ComplexSrvMsg_Request[<=1] request\n'
-        'rosbag2_test_msgdefs/srv/ComplexSrvMsg_Response[<=1] response\n'
+        'service_msgs/ServiceEventInfo info\n'
+        'rosbag2_test_msgdefs/ComplexSrvMsg_Request[<=1] request\n'
+        'rosbag2_test_msgdefs/ComplexSrvMsg_Response[<=1] response\n'
         '\n'
         '================================================================================\n'
-        'MSG: rosbag2_test_msgdefs/srv/ComplexSrvMsg_Request\n'
+        'MSG: rosbag2_test_msgdefs/ComplexSrvMsg_Request\n'
         'rosbag2_test_msgdefs/BasicMsg req\n'
     )
 
