@@ -26,8 +26,9 @@ The top-level message definition is present first, with no delimiter. All depend
 are preceded by a two-line delimiter:
 
 * One line containing exactly 80 `=` characters
-* One line containing `MSG: <package resource name>` for that type. The space between MSG: and the
-  package resource name is mandatory. The package resource name does not include a file extension.
+* One line containing `MSG: <package resource name>` for that type in the form `pkg/Type`
+  (e.g. `MSG: my_msgs/BasicMsg`). The space between MSG: and the package resource name is
+  mandatory. The package resource name does not include a file extension.
 
 ### `ros2msg` example
 
@@ -37,7 +38,7 @@ For example, the complete message definition for `my_msgs/msg/ExampleMsg` in `ro
 # defines a message that includes a field of a custom message type
 my_msgs/BasicMsg my_basic_field
 ================================================================================
-MSG: my_msgs/msg/BasicMsg
+MSG: my_msgs/BasicMsg
 # defines a message with a primitive type field
 float32 my_float
 ```
@@ -50,7 +51,7 @@ my_msgs/BasicMsg request
 ---
 my_msgs/BasicMsg response
 ================================================================================
-MSG: my_msgs/msg/BasicMsg
+MSG: my_msgs/BasicMsg
 # defines a message with a primitive type field
 float32 my_float
 ```
