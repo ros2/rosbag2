@@ -51,7 +51,7 @@ public:
   std::string exclude_regex = "";
   std::string node_prefix = "";
   /// \brief Compression mode. Valid values are "file", "message" or "" (no compression).
-  /// \Note: To use compression mode "message", the underlying storage must support this parameter.
+  /// \note To use compression mode "message", the underlying storage must support this parameter.
   /// For mcap storage, need to use specific compression options provided via
   /// StorageOptions::storage_config_uri.
   std::string compression_mode = "";
@@ -76,7 +76,7 @@ public:
   /// \brief Ignore leaf topics. i.e., topics that have no subscribers.
   bool ignore_leaf_topics = false;
   /// \brief Start recording in paused state if true.
-  /// \Note This parameter is only used during construction of the Recorder class. To pause
+  /// \note This parameter is only used during construction of the Recorder class. To pause
   /// or resume an ongoing recording use the pause and resume services or direct public API.
   bool start_paused = false;
   /// \brief Use simulated time (if true).
