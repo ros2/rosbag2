@@ -227,9 +227,14 @@ TEST_P(PlayEndToEndTestFixture, player_gracefully_exit_with_stop_service_call) {
   // Send resume service call for player
   successful_service_request<Resume>(cli_resume_);
   subscription_future.get();
-  successful_service_request<Stop>(cli_stop_);
+  auto stop_future = cli_stop_->async_send_request(std::make_shared<Stop::Request>());
   // Wait for the process to finish gracefully after the stop service call
   EXPECT_TRUE(wait_until_completion(process_id, std::chrono::seconds(5)));
+  // The player exits as soon as playback stops, so its response can be lost.
+  // Only check the response if it arrived.
+  if (stop_future.wait_for(std::chrono::seconds(1)) == std::future_status::ready) {
+    EXPECT_EQ(stop_future.get()->return_code, 0);
+  }
 }
 
 TEST_P(PlayEndToEndTestFixture, play_fails_gracefully_if_bag_does_not_exist) {
