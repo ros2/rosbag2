@@ -122,8 +122,16 @@ written.
 
 Format: `--repeat-transient-local <topic>[=<depth>] [...]`
 
-The depth controls how many of the most recent messages are retained per topic. If omitted, the
-default depth is `1`.
+The depth defaults to `1`. On unkeyed topics it applies to the whole topic. For ROS messages
+with IDL `@key` fields, it applies separately to each instance. For example, a depth of two
+on a topic shared by sensors A and B retains the last two readings from each sensor, even
+when one publisher sends both streams.
+
+Keyed retention requires local C++ type support and input in the active middleware's
+serialization format. Otherwise the recorder uses one history for the topic. The recorder
+keeps up to 1,024 recently updated instances per keyed topic, evicting the least recently
+updated instance when the limit is reached. A sample whose key cannot be decoded is still
+recorded normally but does not replace any retained samples.
 
 Examples:
 
@@ -140,7 +148,7 @@ of strings in the same `<topic>` or `<topic>=<depth>` format.
 
 Alternatively, `--repeat-all-transient-local [<depth>]` can be used to automatically detect and
 repeat all topics whose publishers offer `TRANSIENT_LOCAL` durability. The depth defaults to `1`
-when omitted and specifies how many of the most recent messages per topic are retained.
+when omitted and follows the same per-instance rules.
 Per-topic entries from `--repeat-transient-local` take precedence over this default depth.
 
 ```bash
