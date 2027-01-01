@@ -499,7 +499,6 @@ void SequentialWriter::write(std::shared_ptr<const rosbag2_storage::SerializedBa
 
   if (!storage_options_.snapshot_mode && should_split_bagfile(message_timestamp)) {
     split_bagfile();
-    metadata_.files.back().starting_time = message_timestamp;
   }
 
   metadata_.starting_time = std::min(metadata_.starting_time, message_timestamp);

@@ -35,6 +35,7 @@
 #include "rosbag2_cpp/cache/cache_consumer.hpp"
 #include "rosbag2_cpp/cache/message_cache_interface.hpp"
 #include "rosbag2_cpp/converter_options.hpp"
+#include "rosbag2_cpp/readers/sequential_reader.hpp"
 #include "rosbag2_cpp/serialization_format_converter_factory_interface.hpp"
 #include "rosbag2_cpp/writers/sequential_writer.hpp"
 #include "rosbag2_cpp/writer.hpp"
@@ -1572,6 +1573,49 @@ TEST_P(
   auto metadata = metadata_io.read_metadata(storage_options.uri);
   EXPECT_EQ(metadata.relative_file_paths.size(), max_bag_files);
   EXPECT_EQ(metadata.files.size(), max_bag_files);
+}
+
+TEST_P(
+  ParametrizedTemporaryDirectoryFixture,
+  circular_logging_starts_at_repeated_message_after_automatic_split)
+{
+  rosbag2_storage::StorageOptions options;
+  options.uri = (fs::path(temporary_dir_path_) / "repeated_topic").generic_string();
+  options.storage_id = GetParam();
+  options.max_bagfile_duration = 2;
+  options.max_bag_files = 2;
+
+  rosbag2_cpp::writers::SequentialWriter writer;
+  writer.open(options, {});
+  writer.create_transient_local_topic({0u, "latched", "test_msgs/msg/BasicTypes", "cdr", {}, ""},
+    1);
+  writer.create_topic({0u, "data", "test_msgs/msg/BasicTypes", "cdr", {}, ""});
+
+  // Splits at 4 s and 7 s evict the original file. The first retained file starts
+  // with the repeated message at 2 s, before the data that triggered the split.
+  for (const auto seconds : {1, 2, 4, 7}) {
+    auto msg = make_test_msg();
+    msg->topic_name = seconds == 1 ? "latched" : "data";
+    msg->recv_timestamp = RCUTILS_S_TO_NS(seconds);
+    msg->send_timestamp = msg->recv_timestamp;
+    writer.write(msg);
+  }
+  writer.close();
+
+  rosbag2_cpp::readers::SequentialReader reader;
+  reader.open(options, {});
+  const auto & metadata = reader.get_metadata();
+  ASSERT_EQ(metadata.files.size(), 2u);
+  EXPECT_EQ(metadata.files.front().starting_time.time_since_epoch(), std::chrono::seconds(2));
+  EXPECT_EQ(metadata.files.front().duration, std::chrono::seconds(2));
+  EXPECT_EQ(metadata.starting_time, metadata.files.front().starting_time);
+
+  // Start at the bag timestamp, just as the player does.
+  reader.seek(metadata.starting_time.time_since_epoch().count());
+  ASSERT_TRUE(reader.has_next());
+  EXPECT_EQ(reader.read_next()->topic_name, "latched");
+  ASSERT_TRUE(reader.has_next());
+  EXPECT_EQ(reader.read_next()->topic_name, "data");
 }
 
 TEST_F(SequentialWriterTest, all_event_callbacks_can_be_installed) {
