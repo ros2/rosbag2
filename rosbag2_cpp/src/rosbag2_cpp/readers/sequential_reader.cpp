@@ -13,8 +13,11 @@
 // limitations under the License.
 
 #include <cassert>
+#include <exception>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -281,55 +284,77 @@ void SequentialReader::get_all_message_definitions(
   }
 
   // Topic metadata covers the whole bag, but storage only knows about its own split.
-  std::set<std::string> missing_types;
+  // Keep a placeholder as a fallback until a split supplies the recorded definition.
+  const auto is_placeholder = [](const rosbag2_storage::MessageDefinition & definition) {
+      return definition.encoding.empty() && definition.encoded_message_definition.empty();
+    };
+  std::map<std::string, std::optional<size_t>> missing_types;
   for (const auto & topic : topics_metadata_) {
-    missing_types.insert(topic.type);
+    missing_types.try_emplace(topic.type);
   }
-  for (const auto & definition : definitions) {
-    missing_types.erase(definition.topic_type);
+  for (size_t i = 0; i < definitions.size(); ++i) {
+    const auto & definition = definitions[i];
+    auto entry = missing_types.find(definition.topic_type);
+    if (entry == missing_types.end()) {
+      continue;
+    }
+    if (is_placeholder(definition)) {
+      entry->second = i;
+    } else {
+      missing_types.erase(entry);
+    }
   }
 
+  // Output topics are registered for the entire bag, even for a bounded rewrite.
   // Probe other splits without moving the active reader or firing split callbacks.
   auto options = storage_options_;
   for (auto file = file_paths_.begin(); file != file_paths_.end(); ++file) {
     if (missing_types.empty()) {
       break;
     }
-    auto split = storage_;
-    if (file != current_file_iterator_) {
+    if (file == current_file_iterator_) {
+      continue;
+    }
+
+    std::vector<rosbag2_storage::MessageDefinition> split_definitions;
+    try {
       prepare_file(file);
       options.uri = *file;
-      split = storage_factory_->open_read_only(options);
+      auto split = storage_factory_->open_read_only(options);
       if (!split) {
-        throw std::runtime_error("Could not read message definitions from " + options.uri);
+        ROSBAG2_CPP_LOG_WARN("Could not open '%s' for message definitions.", file->c_str());
+        continue;
       }
-    }
-
-    // A bounded rewrite stops on the first message past the inclusive end time.
-    // Reindexed bags may have no per-file timestamps in metadata.yaml.
-    bool last_split = false;
-    if (file >= current_file_iterator_ && options.end_time_ns > 0) {
-      const auto metadata = split->get_metadata();
-      if (metadata.message_count > 0) {
-        if (metadata.starting_time.time_since_epoch().count() > options.end_time_ns) {
-          break;
-        }
-        const auto end = metadata.starting_time + metadata.duration;
-        last_split = end.time_since_epoch().count() > options.end_time_ns;
-      }
-    }
-
-    if (file != current_file_iterator_) {
-      std::vector<rosbag2_storage::MessageDefinition> split_definitions;
       split->get_all_message_definitions(split_definitions);
-      for (auto & definition : split_definitions) {
-        if (missing_types.erase(definition.topic_type) != 0) {
+    } catch (const std::exception & error) {
+      // Keep definitions from readable splits. Normal playback still reports read failures.
+      ROSBAG2_CPP_LOG_WARN(
+        "Could not read message definitions from '%s': %s", file->c_str(), error.what());
+      continue;
+    }
+    for (auto & definition : split_definitions) {
+      auto entry = missing_types.find(definition.topic_type);
+      if (entry == missing_types.end()) {
+        continue;
+      }
+      auto & index = entry->second;
+      if (is_placeholder(definition)) {
+        if (!index) {
+          index = definitions.size();
           definitions.push_back(std::move(definition));
         }
+        continue;
       }
-    }
-    if (last_split) {
-      break;
+      if (index) {
+        auto & placeholder = definitions[*index];
+        if (!placeholder.type_hash.empty() && placeholder.type_hash != definition.type_hash) {
+          continue;
+        }
+        placeholder = std::move(definition);
+      } else {
+        definitions.push_back(std::move(definition));
+      }
+      missing_types.erase(entry);
     }
   }
 }

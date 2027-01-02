@@ -149,6 +149,35 @@ public:
   size_t num_next_ = 0;
 };
 
+TEST_F(SequentialReaderTest, prefers_recorded_definition_over_placeholder) {
+  using Definition = rosbag2_storage::MessageDefinition;
+  const Definition recorded{"test_msgs/BasicTypes", "ros2msg", "uint32 value\n", ""};
+  const auto empty = Definition::empty_message_definition_for(recorded.topic_type);
+  EXPECT_CALL(*storage_, get_all_message_definitions(_))
+  .WillOnce(SetArgReferee<0>(std::vector<Definition>{empty}))
+  .WillOnce(SetArgReferee<0>(std::vector<Definition>{recorded}));
+
+  reader_->open(default_storage_options_, {"", ""});
+  std::vector<Definition> definitions;
+  reader_->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, ElementsAre(recorded));
+}
+
+TEST_F(SequentialReaderTest, preserves_placeholder_on_type_hash_mismatch) {
+  using Definition = rosbag2_storage::MessageDefinition;
+  const Definition recorded{"test_msgs/BasicTypes", "ros2msg", "uint32 value\n", "hash_b"};
+  auto empty = Definition::empty_message_definition_for(recorded.topic_type);
+  empty.type_hash = "hash_a";
+  EXPECT_CALL(*storage_, get_all_message_definitions(_))
+  .WillOnce(SetArgReferee<0>(std::vector<Definition>{empty}))
+  .WillOnce(SetArgReferee<0>(std::vector<Definition>{recorded}));
+
+  reader_->open(default_storage_options_, {"", ""});
+  std::vector<Definition> definitions;
+  reader_->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, ElementsAre(empty));
+}
+
 TEST_F(SequentialReaderTest, read_next_uses_converters_to_convert_serialization_format) {
   std::string output_format = "rmw2_format";
 

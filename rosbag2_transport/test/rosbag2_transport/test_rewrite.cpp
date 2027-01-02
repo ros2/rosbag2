@@ -248,8 +248,45 @@ TEST_P(TestRewrite, preserves_definitions_first_recorded_after_a_split) {
   EXPECT_EQ(reader->get_metadata().message_count, expected.size());
 }
 
+TEST_P(TestRewrite, bounded_rewrite_preserves_definitions_beyond_the_cut) {
+  const auto expected = write_split_input();
+  input_bags_.front().end_time_ns = 1;
+  rosbag2_storage::StorageOptions output;
+  output.uri = (output_dir_ / "bounded").string();
+  output.storage_id = storage_id_;
+  rosbag2_transport::RecordOptions record;
+  record.all_topics = true;
+  rosbag2_transport::bag_rewrite(input_bags_, {{output, record}});
+
+  auto reader = rosbag2_transport::ReaderWriterFactory::make_reader(output);
+  reader->open(output);
+  std::vector<rosbag2_storage::MessageDefinition> definitions;
+  reader->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, UnorderedElementsAreArray(expected));
+  ASSERT_TRUE(reader->has_next());
+  EXPECT_EQ(reader->read_next()->topic_name, "/topic_0");
+  EXPECT_FALSE(reader->has_next());
+}
+
+TEST_P(TestRewrite, unreadable_split_does_not_hide_other_definitions) {
+  const auto expected = write_split_input();
+  const auto & input = input_bags_.front();
+  const auto metadata = rosbag2_storage::MetadataIo().read_metadata(input.uri);
+  ASSERT_THAT(metadata.relative_file_paths, SizeIs(3));
+  ASSERT_TRUE(fs::remove(fs::path(input.uri) / metadata.relative_file_paths[1]));
+
+  auto reader = rosbag2_transport::ReaderWriterFactory::make_reader(input);
+  reader->open(input);
+  std::vector<rosbag2_storage::MessageDefinition> definitions;
+  reader->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, Contains(expected.front()));
+  EXPECT_THAT(definitions, Contains(expected.back()));
+  ASSERT_TRUE(reader->has_next());
+  EXPECT_EQ(reader->read_next()->topic_name, "/topic_0");
+}
+
 TEST_P(TestRewrite, bounded_rewrite_does_not_require_the_unused_tail) {
-  write_split_input();
+  const auto expected = write_split_input();
   auto & input = input_bags_.front();
   input.end_time_ns = 1;
   const auto metadata = rosbag2_storage::MetadataIo().read_metadata(input.uri);
@@ -266,6 +303,10 @@ TEST_P(TestRewrite, bounded_rewrite_does_not_require_the_unused_tail) {
 
   auto reader = rosbag2_transport::ReaderWriterFactory::make_reader(output);
   reader->open(output);
+  std::vector<rosbag2_storage::MessageDefinition> definitions;
+  reader->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, Contains(expected[0]));
+  EXPECT_THAT(definitions, Contains(expected[1]));
   ASSERT_TRUE(reader->has_next());
   EXPECT_EQ(reader->read_next()->topic_name, "/topic_0");
   EXPECT_FALSE(reader->has_next());
