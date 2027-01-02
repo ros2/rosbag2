@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "rcpputils/asserts.hpp"
+#include "rcpputils/scope_exit.hpp"
 
 #include "rosbag2_cpp/logging.hpp"
 #include "rosbag2_cpp/readers/sequential_reader.hpp"
@@ -275,6 +276,62 @@ void SequentialReader::get_all_message_definitions(
 {
   rcpputils::check_true(storage_ != nullptr, "Bag is not open. Call open() before reading.");
   storage_->get_all_message_definitions(definitions);
+  if (file_paths_.size() < 2) {
+    return;
+  }
+
+  // Topic metadata covers the whole bag, but storage only knows about its own split.
+  std::set<std::string> missing_types;
+  for (const auto & topic : topics_metadata_) {
+    missing_types.insert(topic.type);
+  }
+  for (const auto & definition : definitions) {
+    missing_types.erase(definition.topic_type);
+  }
+
+  // Probe other splits without moving the active reader or firing split callbacks.
+  auto options = storage_options_;
+  for (auto file = file_paths_.begin(); file != file_paths_.end(); ++file) {
+    if (missing_types.empty()) {
+      break;
+    }
+    auto split = storage_;
+    if (file != current_file_iterator_) {
+      prepare_file(file);
+      options.uri = *file;
+      split = storage_factory_->open_read_only(options);
+      if (!split) {
+        throw std::runtime_error("Could not read message definitions from " + options.uri);
+      }
+    }
+
+    // A bounded rewrite stops on the first message past the inclusive end time.
+    // Reindexed bags may have no per-file timestamps in metadata.yaml.
+    bool last_split = false;
+    if (file >= current_file_iterator_ && options.end_time_ns > 0) {
+      const auto metadata = split->get_metadata();
+      if (metadata.message_count > 0) {
+        if (metadata.starting_time.time_since_epoch().count() > options.end_time_ns) {
+          break;
+        }
+        const auto end = metadata.starting_time + metadata.duration;
+        last_split = end.time_since_epoch().count() > options.end_time_ns;
+      }
+    }
+
+    if (file != current_file_iterator_) {
+      std::vector<rosbag2_storage::MessageDefinition> split_definitions;
+      split->get_all_message_definitions(split_definitions);
+      for (auto & definition : split_definitions) {
+        if (missing_types.erase(definition.topic_type) != 0) {
+          definitions.push_back(std::move(definition));
+        }
+      }
+    }
+    if (last_split) {
+      break;
+    }
+  }
 }
 
 void SequentialReader::set_filter(
@@ -331,14 +388,22 @@ bool SequentialReader::has_prev_file() const
   return current_file_iterator_ != file_paths_.begin();
 }
 
+void SequentialReader::prepare_file(std::vector<std::string>::iterator file)
+{
+  if (preprocessed_file_paths_.find(*file) != preprocessed_file_paths_.end()) {
+    return;
+  }
+  // Compression readers use the current iterator and may replace the path on decompression.
+  const auto saved_file = current_file_iterator_;
+  RCPPUTILS_SCOPE_EXIT(current_file_iterator_ = saved_file);
+  current_file_iterator_ = file;
+  preprocess_current_file();
+  preprocessed_file_paths_.insert(*file);
+}
+
 void SequentialReader::load_current_file()
 {
-  // only preprocess if file hasn't been preprocessed before
-  // add path AFTER preprocessing since preprocessing may modify it
-  if (preprocessed_file_paths_.find(get_current_file()) == preprocessed_file_paths_.end()) {
-    preprocess_current_file();
-    preprocessed_file_paths_.insert(get_current_file());
-  }
+  prepare_file(current_file_iterator_);
   // open and check storage exists
   storage_options_.uri = get_current_file();
   storage_ = storage_factory_->open_read_only(storage_options_);

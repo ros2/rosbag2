@@ -217,6 +217,8 @@ protected:
   std::string base_folder_;
 
 private:
+  void prepare_file(std::vector<std::string>::iterator file);
+
   rosbag2_storage::StorageOptions storage_options_;
   std::shared_ptr<SerializationFormatConverterFactoryInterface> converter_factory_{};
 
