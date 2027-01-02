@@ -95,6 +95,38 @@ public:
     input_bags_.push_back(storage);
   }
 
+  std::vector<rosbag2_storage::MessageDefinition> write_split_input()
+  {
+    auto & input = input_bags_.emplace_back();
+    input.uri = (output_dir_ / "split_input").string();
+    input.storage_id = storage_id_;
+    const std::vector<rosbag2_storage::MessageDefinition> expected{
+      {"example_msgs/msg/Early", "ros2msg", "uint32 value\n", ""},
+      {"example_msgs/msg/Late", "ros2msg", "uint32 value\n", ""},
+      // A local definition exists, but differs from the one recorded in this bag.
+      {"std_msgs/msg/String", "ros2msg", "uint32 value\n", ""}
+    };
+    {
+      rosbag2_cpp::Writer writer;
+      writer.open(input);
+      const uint8_t payload[] = {0, 1, 0, 0, 7, 0, 0, 0};
+      for (size_t i = 0; i < expected.size(); ++i) {
+        if (i > 0) {
+          writer.split_bagfile();
+        }
+        const auto topic = "/topic_" + std::to_string(i);
+        writer.create_topic({0, topic, expected[i].topic_type, "cdr", {}, ""}, expected[i]);
+        auto msg = std::make_shared<rosbag2_storage::SerializedBagMessage>();
+        msg->topic_name = topic;
+        msg->recv_timestamp = static_cast<int64_t>(i + 1);
+        msg->send_timestamp = msg->recv_timestamp;
+        msg->serialized_data = rosbag2_storage::make_serialized_message(payload, sizeof(payload));
+        writer.write(msg);
+      }
+    }
+    return expected;
+  }
+
   ~TestRewrite() override = default;
 
   fs::path output_dir_;
@@ -198,6 +230,87 @@ TEST_P(TestRewrite, test_message_definitions_stored_with_merge) {
   EXPECT_TRUE(found_basic_types_definition);
 }
 
+
+TEST_P(TestRewrite, preserves_definitions_first_recorded_after_a_split) {
+  const auto expected = write_split_input();
+  rosbag2_storage::StorageOptions output;
+  output.uri = (output_dir_ / "converted").string();
+  output.storage_id = storage_id_;
+  rosbag2_transport::RecordOptions record;
+  record.all_topics = true;
+  rosbag2_transport::bag_rewrite(input_bags_, {{output, record}});
+
+  auto reader = rosbag2_transport::ReaderWriterFactory::make_reader(output);
+  reader->open(output);
+  std::vector<rosbag2_storage::MessageDefinition> definitions;
+  reader->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, UnorderedElementsAreArray(expected));
+  EXPECT_EQ(reader->get_metadata().message_count, expected.size());
+}
+
+TEST_P(TestRewrite, bounded_rewrite_preserves_definitions_beyond_the_cut) {
+  const auto expected = write_split_input();
+  input_bags_.front().end_time_ns = 1;
+  rosbag2_storage::StorageOptions output;
+  output.uri = (output_dir_ / "bounded").string();
+  output.storage_id = storage_id_;
+  rosbag2_transport::RecordOptions record;
+  record.all_topics = true;
+  rosbag2_transport::bag_rewrite(input_bags_, {{output, record}});
+
+  auto reader = rosbag2_transport::ReaderWriterFactory::make_reader(output);
+  reader->open(output);
+  std::vector<rosbag2_storage::MessageDefinition> definitions;
+  reader->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, UnorderedElementsAreArray(expected));
+  ASSERT_TRUE(reader->has_next());
+  EXPECT_EQ(reader->read_next()->topic_name, "/topic_0");
+  EXPECT_FALSE(reader->has_next());
+}
+
+TEST_P(TestRewrite, unreadable_split_does_not_hide_other_definitions) {
+  const auto expected = write_split_input();
+  const auto & input = input_bags_.front();
+  const auto metadata = rosbag2_storage::MetadataIo().read_metadata(input.uri);
+  ASSERT_THAT(metadata.relative_file_paths, SizeIs(3));
+  ASSERT_TRUE(fs::remove(fs::path(input.uri) / metadata.relative_file_paths[1]));
+
+  auto reader = rosbag2_transport::ReaderWriterFactory::make_reader(input);
+  reader->open(input);
+  std::vector<rosbag2_storage::MessageDefinition> definitions;
+  reader->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, Contains(expected.front()));
+  EXPECT_THAT(definitions, Contains(expected.back()));
+  ASSERT_TRUE(reader->has_next());
+  EXPECT_EQ(reader->read_next()->topic_name, "/topic_0");
+}
+
+TEST_P(TestRewrite, bounded_rewrite_does_not_require_the_unused_tail) {
+  const auto expected = write_split_input();
+  auto & input = input_bags_.front();
+  input.end_time_ns = 1;
+  const auto metadata = rosbag2_storage::MetadataIo().read_metadata(input.uri);
+  ASSERT_THAT(metadata.relative_file_paths, SizeIs(3));
+  // The first message of the second split is already past the cut.
+  ASSERT_TRUE(fs::remove(fs::path(input.uri) / metadata.relative_file_paths.back()));
+
+  rosbag2_storage::StorageOptions output;
+  output.uri = (output_dir_ / "cut").string();
+  output.storage_id = storage_id_;
+  rosbag2_transport::RecordOptions record;
+  record.all_topics = true;
+  rosbag2_transport::bag_rewrite(input_bags_, {{output, record}});
+
+  auto reader = rosbag2_transport::ReaderWriterFactory::make_reader(output);
+  reader->open(output);
+  std::vector<rosbag2_storage::MessageDefinition> definitions;
+  reader->get_all_message_definitions(definitions);
+  EXPECT_THAT(definitions, Contains(expected[0]));
+  EXPECT_THAT(definitions, Contains(expected[1]));
+  ASSERT_TRUE(reader->has_next());
+  EXPECT_EQ(reader->read_next()->topic_name, "/topic_0");
+  EXPECT_FALSE(reader->has_next());
+}
 
 TEST_P(TestRewrite, test_filter_split) {
   use_input_a();
