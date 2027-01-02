@@ -61,6 +61,7 @@
 
 #include "rosbag2_cpp/action_utils.hpp"
 #include "rosbag2_cpp/bag_events.hpp"
+#include "rosbag2_cpp/clocks/sim_time_player_clock.hpp"
 #include "rosbag2_cpp/clocks/time_controller_clock.hpp"
 #include "rosbag2_cpp/reader.hpp"
 #include "rosbag2_cpp/service_utils.hpp"
@@ -195,6 +196,10 @@ public:
   /// of the next loop.
   /// \param time_point Time point in ROS playback timeline.
   void seek(rcutils_time_point_value_t time_point);
+
+  /// Move playback to the given time. Unlike seek(), also usable by the player itself while it
+  /// follows /clock.
+  void seek_playback(rcutils_time_point_value_t time_point);
 
   /// \brief Adding callable object as handler for pre-callback on play message.
   /// \param callback Callable which will be called before next message will be published.
@@ -381,6 +386,12 @@ private:
   rcutils_time_point_value_t get_message_order_timestamp(
     const rosbag2_storage::SerializedBagMessageSharedPtr & message) const;
 
+  /// Return true, after logging a warning, if a playback control has to be ignored because the
+  /// time comes from /clock.
+  bool ignored_when_following_clock(const char * request) const;
+
+  void check_sim_time_options() const;
+
   static constexpr double read_ahead_lower_bound_percentage_ = 0.9;
   static const std::chrono::milliseconds queue_read_wait_period_;
   std::atomic_bool cancel_wait_for_next_message_{false};
@@ -428,6 +439,12 @@ private:
   std::atomic_bool load_storage_content_{true};
   std::unordered_map<std::string, rclcpp::QoS> topic_qos_profile_overrides_;
   std::unique_ptr<rosbag2_cpp::PlayerClock> clock_;
+  // Used to throttle log messages while ROS time is not advancing.
+  rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
+  // Set when ROS time jumps backwards while playing against /clock. The handler comes after the
+  // flag it writes to, so that it is destroyed first.
+  std::atomic_bool clock_jumped_back_{false};
+  rclcpp::JumpHandler::SharedPtr clock_jump_handler_;
   std::shared_ptr<rclcpp::TimerBase> clock_publish_timer_;
   std::mutex main_play_loop_mutex_;
   bool skip_message_in_main_play_loop_ RCPPUTILS_TSA_GUARDED_BY(main_play_loop_mutex_) = false;
@@ -529,6 +546,18 @@ PlayerImpl::PlayerImpl(
     throw std::invalid_argument("read_ahead_queue_size must be at least 1");
   }
 
+  if (play_options_.use_sim_time) {
+    check_sim_time_options();
+    // The bag may contain /clock, replaying it would fight the real source for control of time.
+    play_options_.exclude_topics_to_filter.push_back("/clock");
+    // Makes the node's clock follow /clock from here on. The player must not depend on the
+    // node's own use_sim_time setting, because simulation launch files often enable it globally.
+    const auto result = owner_->set_parameter(rclcpp::Parameter("use_sim_time", true));
+    if (!result.successful) {
+      throw std::runtime_error("Failed to enable use_sim_time: " + result.reason);
+    }
+  }
+
   for (auto & topic : play_options_.topics_to_filter) {
     topic = rclcpp::expand_topic_or_service_name(
       topic, owner_->get_name(),
@@ -591,9 +620,23 @@ PlayerImpl::PlayerImpl(
     play_options.progress_bar_update_rate,
     play_options.progress_bar_separation_lines);
 
-  clock_ = std::make_unique<rosbag2_cpp::TimeControllerClock>(
-    starting_time_, std::chrono::steady_clock::now,
-    std::chrono::milliseconds{100}, play_options_.start_paused);
+  if (play_options_.use_sim_time) {
+    clock_ = std::make_unique<rosbag2_cpp::SimTimePlayerClock>(owner_->get_clock());
+    rcl_jump_threshold_t threshold{};  // A zero forward threshold leaves forward jumps out.
+    threshold.min_backward.nanoseconds = -1;
+    clock_jump_handler_ = clock_->create_jump_callback(
+      nullptr,
+      [this](const rcl_time_jump_t & jump) {
+        if (jump.delta.nanoseconds < 0) {
+          clock_jumped_back_ = true;
+        }
+      },
+      threshold);
+  } else {
+    clock_ = std::make_unique<rosbag2_cpp::TimeControllerClock>(
+      starting_time_, std::chrono::steady_clock::now,
+      std::chrono::milliseconds{100}, play_options_.start_paused);
+  }
   set_rate(play_options_.rate);
 
   // Expand topic names for overriding QoS profiles
@@ -612,6 +655,40 @@ PlayerImpl::PlayerImpl(
   add_keyboard_callbacks();
   progress_bar_->print_help_str();
   progress_bar_->update(PlayerStatus::STOPPED);
+}
+
+void PlayerImpl::check_sim_time_options() const
+{
+  // Time is owned by /clock in this mode, so refuse the options that need the player to own it
+  // instead of silently ignoring them.
+  if (play_options_.rate != 1.0) {
+    throw std::invalid_argument("rate must be 1.0 when use_sim_time is set");
+  }
+  if (play_options_.start_paused) {
+    throw std::invalid_argument("start_paused cannot be used when use_sim_time is set");
+  }
+  if (play_options_.loop) {
+    throw std::invalid_argument("loop cannot be used when use_sim_time is set");
+  }
+  if (play_options_.clock_publish_frequency > 0.0 || play_options_.clock_publish_on_topic_publish) {
+    throw std::invalid_argument(
+            "publishing /clock cannot be combined with use_sim_time, which follows /clock");
+  }
+  if (play_options_.message_order != MessageOrder::RECEIVED_TIMESTAMP) {
+    throw std::invalid_argument(
+            "message_order must be RECEIVED_TIMESTAMP when use_sim_time is set");
+  }
+}
+
+bool PlayerImpl::ignored_when_following_clock(const char * request) const
+{
+  if (!play_options_.use_sim_time) {
+    return false;
+  }
+  RCLCPP_WARN_STREAM(
+    owner_->get_logger(),
+    "Ignoring request to " << request << ", time comes from /clock when use_sim_time is set.");
+  return true;
 }
 
 PlayerImpl::~PlayerImpl()
@@ -807,8 +884,9 @@ void PlayerImpl::stop()
       cancel_wait_for_next_message_ = true;
     }
 
-    // If in pause mode, we need to wake up the clock to let playback thread finish
-    if (clock_->is_paused()) {
+    // If in pause mode, or following /clock which may have stalled, we need to wake up the clock
+    // to let playback thread finish
+    if (clock_->is_paused() || play_options_.use_sim_time) {
       // Wake up the clock in case it's in a sleep_until(time) call
       clock_->wakeup();
     }
@@ -829,6 +907,9 @@ void PlayerImpl::stop()
 
 void PlayerImpl::pause()
 {
+  if (ignored_when_following_clock("pause")) {
+    return;
+  }
   clock_->pause();
   RCLCPP_INFO_STREAM(owner_->get_logger(), "Pausing play.");
   progress_bar_->update(PlayerStatus::PAUSED);
@@ -836,6 +917,9 @@ void PlayerImpl::pause()
 
 void PlayerImpl::resume()
 {
+  if (ignored_when_following_clock("resume")) {
+    return;
+  }
   clock_->resume();
   RCLCPP_INFO_STREAM(owner_->get_logger(), "Resuming play.");
   progress_bar_->update(PlayerStatus::RUNNING);
@@ -956,6 +1040,14 @@ size_t PlayerImpl::burst(const size_t num_messages)
 }
 
 void PlayerImpl::seek(rcutils_time_point_value_t time_point)
+{
+  if (ignored_when_following_clock("seek")) {
+    return;
+  }
+  seek_playback(time_point);
+}
+
+void PlayerImpl::seek_playback(rcutils_time_point_value_t time_point)
 {
   rcpputils::unique_lock<std::mutex> is_in_playback_lk(is_in_playback_mutex_);
   if (!is_in_playback_) {
@@ -1261,6 +1353,26 @@ void PlayerImpl::play_messages_from_queue()
   }
   ready_to_play_from_queue_cv_.notify_all();
 
+  // Timestamp of the last message published, used to tell whether a backward jump of /clock
+  // reaches back to messages that were already played.
+  rcutils_time_point_value_t last_published_timestamp =
+    std::numeric_limits<rcutils_time_point_value_t>::min();
+  if (play_options_.use_sim_time) {
+    clock_jumped_back_ = false;
+    const auto clock_time = clock_->now();
+    if (clock_time > starting_time_) {
+      // Joining a simulation that is already running. Continue from where it is instead of
+      // publishing everything that is already due in one burst.
+      if (clock_time > readers_->get_latest_timestamp()) {
+        RCLCPP_WARN_STREAM(
+          owner_->get_logger(),
+          "ROS time on /clock (" << clock_time << " ns) is already past the end of the bag.");
+      }
+      seek_playback(clock_time);
+      last_published_timestamp = clock_time - 1;
+    }
+  }
+
   // While we haven't stopped playing, try to play messages and wait for a potential request to play
   // the next message.
   std::unique_lock<std::mutex> main_play_loop_lk(main_play_loop_mutex_);
@@ -1294,12 +1406,40 @@ void PlayerImpl::play_messages_from_queue()
       }
       // Sleep until the message's replay time, do not move on until sleep_until returns true
       // However, skip sleeping if we're trying to play the next message
+      rcutils_time_point_value_t previous_clock_time = clock_->now();
+      auto clock_changed_at = steady_clock_.now();
       while (rclcpp::ok() && !stop_playback_ && !play_next_.load() &&
         !clock_->sleep_until(get_message_order_timestamp(message_ptr)))
       {
         // Stop sleeping if cancelled
         if (std::atomic_exchange(&cancel_wait_for_next_message_, false)) {
           break;
+        }
+        if (play_options_.use_sim_time) {
+          if (clock_jumped_back_.exchange(false) && !stop_playback_) {
+            const auto resume_from = std::max(clock_->now(), starting_time_);
+            if (resume_from <= last_published_timestamp) {
+              // Messages at or after the new time were already published, play them again.
+              RCLCPP_WARN_STREAM(
+                owner_->get_logger(),
+                "ROS time on /clock jumped backwards, playing again from " << resume_from <<
+                  " ns.");
+              seek_playback(resume_from);
+              last_published_timestamp = resume_from - 1;
+              break;
+            }
+          }
+          // Tell the user why nothing is happening if /clock is missing or has stopped.
+          const auto clock_time = clock_->now();
+          if (clock_time != previous_clock_time) {
+            previous_clock_time = clock_time;
+            clock_changed_at = steady_clock_.now();
+          } else if (steady_clock_.now() - clock_changed_at > rclcpp::Duration(2, 0)) {
+            RCLCPP_WARN_STREAM_THROTTLE(
+              owner_->get_logger(), steady_clock_, 5000,
+              "Waiting for /clock to reach " << get_message_order_timestamp(message_ptr) <<
+                " ns, it has been at " << clock_time << " ns for over 2 seconds.");
+          }
         }
       }
     }
@@ -1334,6 +1474,7 @@ void PlayerImpl::play_messages_from_queue()
       // We shall respect shall_stop_at_timestamp() even do play_next in pause mode
       if (!shall_stop_at_timestamp(get_message_order_timestamp(message_ptr))) {
         message_published = publish_message(message_ptr);
+        last_published_timestamp = get_message_order_timestamp(message_ptr);
       }
 
       // If we tried to publish because of play_next(), jump the clock
@@ -2239,8 +2380,8 @@ void PlayerImpl::add_key_callback(
 
 void PlayerImpl::add_keyboard_callbacks()
 {
-  // skip if disabled
-  if (play_options_.disable_keyboard_controls) {
+  // skip if disabled, or if every key would control something that /clock owns
+  if (play_options_.disable_keyboard_controls || play_options_.use_sim_time) {
     return;
   }
   RCLCPP_INFO_STREAM(owner_->get_logger(), "Adding keyboard callbacks.");
@@ -2377,7 +2518,7 @@ void PlayerImpl::create_control_services()
       rosbag2_interfaces::srv::Seek::Response::SharedPtr response)
     {
       owner_->seek(rclcpp::Time(request->time).nanoseconds());
-      response->success = true;
+      response->success = !play_options_.use_sim_time;
     });
   srv_stop_ = owner_->create_service<rosbag2_interfaces::srv::Stop>(
     "~/stop",

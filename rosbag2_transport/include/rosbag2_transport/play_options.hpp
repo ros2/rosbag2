@@ -161,6 +161,12 @@ public:
 
   // Number of separation lines to print in between the playback output and the progress bar.
   uint32_t progress_bar_separation_lines = 3;
+
+  // Play against the time published on /clock instead of the steady clock. A message is
+  // published once ROS time reaches its timestamp in the bag, so the bag and /clock must use
+  // the same time base. Pausing, changing the rate, seeking and looping are not available in
+  // this mode, and the options that would make the player publish /clock are rejected.
+  bool use_sim_time = false;
 };
 
 }  // namespace rosbag2_transport

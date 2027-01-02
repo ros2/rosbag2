@@ -119,6 +119,14 @@ class PlayVerb(VerbExtension):
             '--clock-topics-all', default=False, action='store_true',
             help='Publishes an update on /clock immediately before each replayed message'
         )
+        clock_args_group.add_argument(
+            '--use-sim-time', default=False, action='store_true',
+            help='Play against the time published on /clock, for example by a simulator, instead '
+                 'of the system clock. A message is published once /clock reaches its timestamp '
+                 'in the bag, so the bag must have been recorded against the same time. The '
+                 '/clock topic in the bag is excluded. Cannot be combined with --rate, '
+                 '--start-paused, --loop or --message-order sent, and pausing and seeking are '
+                 'not available.')
         parser.add_argument(
             '-d', '--delay', type=positive_float, default=0.0,
             help='Sleep duration before play (loops are not affected), in seconds.'
@@ -244,6 +252,17 @@ class PlayVerb(VerbExtension):
             except (InvalidQoSProfileException, ValueError) as e:
                 return print_error(str(e))
 
+        if args.use_sim_time:
+            conflicts = {
+                '--rate': args.rate != 1.0,
+                '--start-paused': args.start_paused,
+                '--loop': args.loop,
+                '--message-order sent': args.message_order == 'sent',
+            }
+            for option, in_use in conflicts.items():
+                if in_use:
+                    return print_error(f'{option} cannot be combined with --use-sim-time')
+
         storage_config_file = ''
         if args.storage_config_file:
             storage_config_file = args.storage_config_file
@@ -317,6 +336,7 @@ class PlayVerb(VerbExtension):
         if args.clock_topics_all or len(args.clock_topics) > 0:
             play_options.clock_publish_on_topic_publish = True
         play_options.clock_topics = args.clock_topics
+        play_options.use_sim_time = args.use_sim_time
         play_options.delay = args.delay
         play_options.playback_duration = args.playback_duration
         play_options.playback_until_timestamp = self.get_playback_until_from_arg_group(

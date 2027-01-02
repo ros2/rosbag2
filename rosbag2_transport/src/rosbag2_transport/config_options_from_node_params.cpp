@@ -230,6 +230,8 @@ PlayOptions get_play_options_from_node_params(rclcpp::Node & node)
   play_options.clock_trigger_topics = node.declare_parameter<std::vector<std::string>>(
     "play.clock_trigger_topics", std::vector<std::string>());
 
+  play_options.use_sim_time = node.declare_parameter<bool>("play.use_sim_time", false);
+
   play_options.delay = param_utils::get_duration_from_node_param(node, "play.delay", 0, 0);
 
   play_options.playback_duration = param_utils::get_duration_from_node_param(
