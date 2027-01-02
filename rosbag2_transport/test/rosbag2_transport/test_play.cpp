@@ -41,6 +41,7 @@
 #include "rosbag2_test_common/action_server_manager.hpp"
 #include "rosbag2_test_common/service_manager.hpp"
 #include "rosbag2_test_common/subscription_manager.hpp"
+#include "rosbag2_test_common/wait_for.hpp"
 
 #include "rosbag2_transport/play_options.hpp"
 #include "rosbag2_transport/player.hpp"
@@ -961,6 +962,53 @@ TEST_F(RosBag2PlayTestFixture, recorded_messages_are_played_for_all_services)
 
   EXPECT_EQ(service1_receive_requests.size(), 2);
   EXPECT_EQ(service2_receive_requests.size(), 2);
+}
+
+TEST_F(RosBag2PlayTestFixture, play_does_not_hang_when_service_request_queue_is_full)
+{
+  // The player keeps at most 100 pending service requests. Nothing spins the player node during
+  // playback, so no response is taken and the queue fills up before the bag ends.
+  const size_t num_requests = 120;
+  const std::string service_name = "/test_service_queue_full";
+  const std::string service_event_name = service_name + "/_service_event";
+
+  auto services_types = std::vector<rosbag2_storage::TopicMetadata>{
+    {1u, service_event_name, "test_msgs/srv/BasicTypes_Event", "", {}, ""},
+  };
+  std::vector<std::shared_ptr<rosbag2_storage::SerializedBagMessage>> messages;
+  for (size_t i = 0; i < num_requests; i++) {
+    messages.push_back(
+      serialize_test_message(
+        service_event_name, 500 + static_cast<int64_t>(i),
+        get_service_event_message_basic_types()[0]));
+  }
+
+  auto prepared_mock_reader = std::make_unique<MockSequentialReader>();
+  prepared_mock_reader->prepare(messages, services_types);
+  auto reader = std::make_unique<rosbag2_cpp::Reader>(std::move(prepared_mock_reader));
+
+  std::vector<std::shared_ptr<test_msgs::srv::BasicTypes::Request>> received_requests;
+  srv_->setup_service<test_msgs::srv::BasicTypes>(service_name, received_requests);
+  srv_->run_services();
+  ASSERT_TRUE(srv_->all_services_ready());
+
+  play_options_.publish_service_requests = true;
+  auto player =
+    std::make_shared<rosbag2_transport::Player>(std::move(reader), storage_options_, play_options_);
+  ASSERT_TRUE(
+    rosbag2_test_common::wait_until_condition(
+      [&player, &service_name]() {return player->count_services(service_name) > 0;}, 5s));
+
+  ASSERT_TRUE(player->play());
+  if (!player->wait_for_playback_to_finish(10s)) {
+    // The playback thread is stuck. Leak the player so its destructor doesn't wait on it forever.
+    new std::shared_ptr<rosbag2_transport::Player>(player);
+    srv_.reset();  // Stop the server before received_requests goes out of scope.
+    FAIL() << "Playback hung once the service request queue was full";
+  }
+  // Requests were sent and are still pending, so the queue really was in use.
+  EXPECT_FALSE(player->wait_for_sent_service_requests_to_finish(service_name, 0s));
+  srv_.reset();  // Stop the server before received_requests goes out of scope.
 }
 
 TEST_F(RosBag2PlayTestFixture, recorded_messages_are_played_as_action_client_for_all_actions)

@@ -709,6 +709,23 @@ if(BUILD_TESTING)
     rosbag2_interfaces::rosbag2_interfaces
   )
 
+  # PlayerServiceClientManager is internal and not exported, so build its source into the test.
+  ament_add_gmock(test_player_service_client_manager
+    test/rosbag2_transport/test_player_service_client_manager.cpp
+    src/rosbag2_transport/player_service_client.cpp)
+  target_include_directories(test_player_service_client_manager PRIVATE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/rosbag2_transport>)
+  target_link_libraries(test_player_service_client_manager
+    ament_cmake_ros_core::ament_ros_defaults
+    rclcpp::rclcpp
+    rcpputils::rcpputils
+    rcutils::rcutils
+    rmw::rmw
+    rosbag2_cpp::rosbag2_cpp
+    test_msgs::test_msgs
+  )
+
   ament_add_gmock(test_readers_manager test/rosbag2_transport/test_readers_manager.cpp)
   target_link_libraries(test_readers_manager
     ament_cmake_ros_core::ament_ros_defaults

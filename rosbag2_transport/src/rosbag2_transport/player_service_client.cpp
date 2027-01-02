@@ -196,7 +196,7 @@ PlayerServiceClientManager::PlayerServiceClientManager(
 
 bool PlayerServiceClientManager::request_future_queue_is_full()
 {
-  std::lock_guard<std::mutex> lock(request_futures_list_mutex_);
+  std::lock_guard<std::recursive_mutex> lock(request_futures_list_mutex_);
 
   // To improve performance, it's not necessary to clean up completed requests and timeout requests
   // every time.
@@ -221,16 +221,26 @@ bool PlayerServiceClientManager::register_request_future(
   auto future_and_request_id_shared_ptr =
     std::make_shared<rclcpp::GenericClient::FutureAndRequestId>(std::move(future_and_request_id));
 
+  // Hold the lock across the check and the insert, so the queue can't fill up in between.
+  std::lock_guard<std::recursive_mutex> lock(request_futures_list_mutex_);
   if (!request_future_queue_is_full()) {
-    std::lock_guard<std::mutex> lock(request_futures_list_mutex_);
     auto emplace_result = request_futures_list_.emplace(
       std::chrono::steady_clock::now(),
-      std::make_pair(std::move(future_and_request_id_shared_ptr), client));
-    return emplace_result.second;
+      std::make_pair(future_and_request_id_shared_ptr, client));
+    if (emplace_result.second) {
+      return true;
+    }
   } else {
     ROSBAG2_TRANSPORT_LOG_WARN(
       "Client request queue is full. "
       "Please consider increasing the length of the queue.");
+  }
+
+  // The request has already been sent. It isn't tracked here, so the cleanup helpers will never
+  // remove it from the client.
+  auto shared_client = client.lock();
+  if (shared_client) {
+    shared_client->remove_pending_request(future_and_request_id_shared_ptr->request_id);
   }
   return false;
 }
@@ -272,7 +282,7 @@ bool PlayerServiceClientManager::wait_for_sent_requests_to_finish(
   using clock = std::chrono::system_clock;
   auto start = clock::now();
 
-  std::lock_guard<std::mutex> lock(request_futures_list_mutex_);
+  std::lock_guard<std::recursive_mutex> lock(request_futures_list_mutex_);
   while (!is_all_futures_ready() && (clock::now() - start) < timeout) {
     std::this_thread::sleep_for(sleep_time);
   }
@@ -282,8 +292,8 @@ bool PlayerServiceClientManager::wait_for_sent_requests_to_finish(
 
 void PlayerServiceClientManager::remove_complete_request_future()
 {
+  std::lock_guard<std::recursive_mutex> lock(request_futures_list_mutex_);
   std::vector<time_point> remove_keys;
-  std::lock_guard<std::mutex> lock(request_futures_list_mutex_);
   for (auto & [timestamp, future_request_id_and_client] : request_futures_list_) {
     if (future_request_id_and_client.first->wait_for(0s) == std::future_status::ready) {
       auto client = future_request_id_and_client.second.lock();
@@ -300,7 +310,7 @@ void PlayerServiceClientManager::remove_complete_request_future()
 
 void PlayerServiceClientManager::remove_all_timeout_request_future()
 {
-  std::lock_guard<std::mutex> lock(request_futures_list_mutex_);
+  std::lock_guard<std::recursive_mutex> lock(request_futures_list_mutex_);
   auto current_time = std::chrono::steady_clock::now();
   auto first_iter_without_timeout =
     request_futures_list_.lower_bound(current_time - request_future_timeout_);
@@ -309,14 +319,14 @@ void PlayerServiceClientManager::remove_all_timeout_request_future()
     return;
   }
 
-  auto last_iter_with_timeout = --first_iter_without_timeout;
-  for (auto iter = request_futures_list_.begin(); iter != last_iter_with_timeout; iter++) {
+  // Every entry before first_iter_without_timeout has timed out, including the newest of them.
+  for (auto iter = request_futures_list_.begin(); iter != first_iter_without_timeout; iter++) {
     auto client = iter->second.second.lock();
     if (client) {
       client->remove_pending_request(iter->second.first->request_id);
     }
   }
-  request_futures_list_.erase(request_futures_list_.begin(), last_iter_with_timeout);
+  request_futures_list_.erase(request_futures_list_.begin(), first_iter_without_timeout);
   ROSBAG2_TRANSPORT_LOG_WARN(
     "Client requests are discarded since timeout. "
     "Please consider setting a longer timeout.");

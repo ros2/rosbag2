@@ -127,7 +127,8 @@ private:
   using FutureAndRequestIdAndClient =
     std::pair<FutureAndRequestIdSharedPtr, std::weak_ptr<rclcpp::GenericClient>>;
   std::map<time_point, FutureAndRequestIdAndClient> request_futures_list_;
-  std::mutex request_futures_list_mutex_;
+  // Recursive, since the public methods call each other and the cleanup helpers with it held.
+  std::recursive_mutex request_futures_list_mutex_;
 
   std::chrono::seconds request_future_timeout_;
   size_t maximum_request_future_queue_;
