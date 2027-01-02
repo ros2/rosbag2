@@ -392,8 +392,10 @@ bool TopicFilter::type_is_known(const std::string & topic_name, const std::strin
     type_known = cache_it->second;
   } else {
     try {
-      auto package_name = std::get<0>(rclcpp::extract_type_identifier(topic_type));
-      (void)rclcpp::get_typesupport_library_path(package_name, "rosidl_typesupport_cpp");
+      // The package may be found but not contain this type, e.g. if it is an older version.
+      // Look up the type itself, as creating the subscription would throw if it is missing.
+      auto library = rclcpp::get_typesupport_library(topic_type, "rosidl_typesupport_cpp");
+      (void)rclcpp::get_message_typesupport_handle(topic_type, "rosidl_typesupport_cpp", *library);
       type_known = true;
     } catch (std::runtime_error & e) {
       if (already_warned_unknown_types_.find(topic_type) == already_warned_unknown_types_.end()) {
