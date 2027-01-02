@@ -2,6 +2,17 @@
 Changelog for package rosbag2_transport
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.37.0 (2026-12-24)
+-------------------
+* Adding support for recording rosidl::Buffer backend messages (`#2568 <https://github.com/ros2/rosbag2/issues/2568>`_)
+* Publish /clock until the recorder receives it in test_record_services (`#2643 <https://github.com/ros2/rosbag2/issues/2643>`_)
+* Check the median clock period in test_play_publish_clock (`#2627 <https://github.com/ros2/rosbag2/issues/2627>`_)
+* Share the topic selector checks used by recorder discovery (`#2626 <https://github.com/ros2/rosbag2/issues/2626>`_)
+* Make high_freq_topics multibag test robust to timer jitter (`#2563 <https://github.com/ros2/rosbag2/issues/2563>`_)
+* Fix RecordOptions initializer in test_record_regex (`#2599 <https://github.com/ros2/rosbag2/issues/2599>`_)
+* Fix discovery stopping with mixed topic selectors (`#2450 <https://github.com/ros2/rosbag2/issues/2450>`_)
+* Contributors: Chris Lalancette, Michael Carroll, Old-Ding, Yusuf Butt
+
 0.36.0 (2026-12-10)
 -------------------
 * Make Player and Recorder `rosbag2` components, with clean shutdown on Windows (`#2593 <https://github.com/ros2/rosbag2/issues/2593>`_)

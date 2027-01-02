@@ -2,6 +2,11 @@
 Changelog for package ros2bag
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.37.0 (2026-12-24)
+-------------------
+* Adding support for recording rosidl::Buffer backend messages (`#2568 <https://github.com/ros2/rosbag2/issues/2568>`_)
+* Contributors: Yusuf Butt
+
 0.36.0 (2026-12-10)
 -------------------
 
