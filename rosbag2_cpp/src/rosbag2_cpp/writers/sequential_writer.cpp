@@ -303,7 +303,7 @@ void SequentialWriter::create_transient_local_topic(
   const rosbag2_storage::TopicMetadata & topic_with_type,
   size_t num_last_messages)
 {
-  transient_local_cache_->add_topic(topic_with_type.name, num_last_messages);
+  transient_local_cache_->add_topic(topic_with_type, num_last_messages);
   create_topic(topic_with_type);
 }
 
@@ -312,7 +312,7 @@ void SequentialWriter::create_transient_local_topic(
   size_t num_last_messages,
   const rosbag2_storage::MessageDefinition & message_definition)
 {
-  transient_local_cache_->add_topic(topic_with_type.name, num_last_messages);
+  transient_local_cache_->add_topic(topic_with_type, num_last_messages);
   create_topic(topic_with_type, message_definition);
 }
 
@@ -515,7 +515,7 @@ void SequentialWriter::write(std::shared_ptr<const rosbag2_storage::SerializedBa
 
   auto converted_msg = get_writeable_message(message);
   if (transient_local_cache_->has_topic(topic_name)) {
-    transient_local_cache_->push(topic_name, converted_msg);
+    transient_local_cache_->push(topic_name, converted_msg, *message);
   }
 
   bool message_lost = false;

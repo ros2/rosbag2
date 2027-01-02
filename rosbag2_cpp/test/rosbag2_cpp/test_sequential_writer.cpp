@@ -43,13 +43,16 @@
 #include "rosbag2_storage/metadata_io.hpp"
 #include "rosbag2_storage/ros_helper.hpp"
 #include "rosbag2_storage/serialized_bag_message.hpp"
+#include "rosbag2_storage/storage_factory.hpp"
 #include "rosbag2_storage/storage_factory_interface.hpp"
 #include "rosbag2_storage/storage_interfaces/base_write_interface.hpp"
 #include "rosbag2_storage/storage_options.hpp"
 #include "rosbag2_storage/topic_metadata.hpp"
 
+#include "rosbag2_test_common/memory_management.hpp"
 #include "rosbag2_test_common/temporary_directory_fixture.hpp"
 #include "rosbag2_test_common/tested_storage_ids.hpp"
+#include "test_msgs/msg/keyed_long.hpp"
 
 #include "fake_data.hpp"
 #include "mock_converter.hpp"
@@ -1464,6 +1467,60 @@ TEST_F(SequentialWriterTest, snapshot_merge_prepends_transient_local_messages)
   EXPECT_EQ(written_msgs[3]->topic_name, data_topic);
   EXPECT_EQ(written_msgs[3]->recv_timestamp, RCUTILS_S_TO_NS(3));
   EXPECT_EQ(written_msgs[3]->send_timestamp, RCUTILS_S_TO_NS(3));
+}
+
+TEST_P(ParametrizedTemporaryDirectoryFixture, transient_local_depth_is_per_key)
+{
+  using Sample = test_msgs::msg::KeyedLong;
+  rosbag2_test_common::MemoryManagement memory;
+  for (const bool snapshot : {false, true}) {
+    SCOPED_TRACE(snapshot ? "snapshot" : "split");
+    rosbag2_storage::StorageOptions options;
+    options.uri = (fs::path(temporary_dir_path_) / (snapshot ? "snapshot" : "split")).string();
+    options.storage_id = GetParam();
+    options.snapshot_mode = snapshot;
+    options.max_cache_duration = snapshot ? 1 : 0;
+    rosbag2_cpp::writers::SequentialWriter writer;
+    writer.open(options, {});
+    writer.create_transient_local_topic(
+      {0u, "sensor", "test_msgs/msg/KeyedLong", "cdr", {}, ""}, 2);
+
+    // Both instances share a publisher. Only key 1 is still in the snapshot window.
+    const std::vector<std::pair<int, int>> samples{
+      {1, 1}, {2, 1}, {2, 2}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {1, 6}};
+    int64_t stamp = 0;
+    for (const auto & [key, value] : samples) {
+      auto sample = std::make_shared<Sample>();
+      sample->key = key;
+      sample->value = value;
+      auto msg = std::make_shared<rosbag2_storage::SerializedBagMessage>();
+      msg->topic_name = "sensor";
+      msg->serialized_data = memory.serialize_message(sample);
+      stamp += RCUTILS_S_TO_NS(1);
+      msg->recv_timestamp = msg->send_timestamp = stamp;
+      writer.write(msg);
+    }
+    if (snapshot) {
+      ASSERT_TRUE(writer.take_snapshot());
+    } else {
+      writer.split_bagfile();
+    }
+    writer.close();
+
+    auto metadata = rosbag2_storage::MetadataIo().read_metadata(options.uri);
+    ASSERT_EQ(metadata.relative_file_paths.size(), 2u);
+    const auto & file = metadata.relative_file_paths[snapshot ? 0 : 1];
+    options.uri = (fs::path(options.uri) / file).string();
+    rosbag2_storage::StorageFactory factory;
+    auto storage = factory.open_read_only(options);
+    ASSERT_NE(storage, nullptr);
+    std::vector<std::pair<int, int>> retained;
+    while (storage->has_next()) {
+      auto sample = memory.deserialize_message<Sample>(storage->read_next()->serialized_data);
+      retained.emplace_back(sample->key, sample->value);
+    }
+    EXPECT_THAT(retained, ElementsAre(Pair(2, 1), Pair(2, 2), Pair(1, 5), Pair(1, 6)));
+  }
 }
 
 TEST_F(SequentialWriterTest, circular_logging_limits_number_of_files_by_max_bag_files)

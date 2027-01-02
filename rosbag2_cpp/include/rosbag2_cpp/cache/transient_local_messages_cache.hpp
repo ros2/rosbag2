@@ -16,7 +16,7 @@
 #define ROSBAG2_CPP__CACHE__TRANSIENT_LOCAL_MESSAGES_CACHE_HPP_
 
 #include <cstddef>
-#include <deque>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -25,16 +25,16 @@
 
 #include "rosbag2_cpp/visibility_control.hpp"
 #include "rosbag2_storage/serialized_bag_message.hpp"
+#include "rosbag2_storage/topic_metadata.hpp"
 
 namespace rosbag2_cpp
 {
 namespace cache
 {
 
-/// \brief Thread-safe cache for transient-local messages with per-topic FIFO queues.
+/// \brief Thread-safe FIFO history for transient-local topics and keyed instances.
 ///
-/// Maintains per-topic circular queues of the last N messages, where N is a configurable
-/// depth per topic. Used to prepend transient-local messages on bag splits and snapshots.
+/// Retains the last N messages per instance for bag splits and snapshots.
 class ROSBAG2_CPP_PUBLIC TransientLocalMessagesCache
 {
 public:
@@ -45,6 +45,12 @@ public:
   /// \param queue_depth The maximum number of messages to store for this topic.
   /// \throws std::invalid_argument if the queue depth is zero.
   void add_topic(const std::string & topic_name, size_t queue_depth);
+
+  /// \brief Register a typed topic. Apply the depth per instance when key fields are available.
+  /// At the instance limit, a new key replaces the least recently updated instance.
+  /// \throws std::invalid_argument if queue_depth or max_instances is zero.
+  void add_topic(
+    const rosbag2_storage::TopicMetadata & topic, size_t queue_depth, size_t max_instances = 1024);
 
   /// \brief Remove a topic and all its cached messages from the cache.
   /// \param topic_name The name of the topic to remove. No-op if the topic does not exist.
@@ -64,6 +70,12 @@ public:
     const std::string & topic_name,
     rosbag2_storage::SerializedBagMessageConstSharedPtr message);
 
+  /// \brief Use the original input for key extraction when caching a converted message.
+  void push(
+    const std::string & topic_name,
+    rosbag2_storage::SerializedBagMessageConstSharedPtr message,
+    const rosbag2_storage::SerializedBagMessage & input);
+
   /// \brief Retrieve all cached messages across all topics, sorted by timestamp.
   /// Messages are sorted by recv_timestamp first, then send_timestamp, then topic_name.
   /// \return A vector of cached messages sorted by timestamp.
@@ -78,10 +90,14 @@ public:
   size_t size() const;
 
 private:
+  struct InstanceIndex;
+  using Messages = std::list<rosbag2_storage::SerializedBagMessageConstSharedPtr>;
+
   struct TopicQueue
   {
     size_t max_depth{0};
-    std::deque<rosbag2_storage::SerializedBagMessageConstSharedPtr> messages;
+    Messages messages;
+    std::shared_ptr<InstanceIndex> instances;
   };
 
   mutable std::mutex mutex_;

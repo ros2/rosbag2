@@ -48,6 +48,7 @@ add_library(${PROJECT_NAME} SHARED
   src/rosbag2_cpp/cache/message_cache_buffer.cpp
   src/rosbag2_cpp/cache/message_cache_circular_buffer.cpp
   src/rosbag2_cpp/cache/message_cache.cpp
+  src/rosbag2_cpp/cache/message_key.cpp
   src/rosbag2_cpp/cache/circular_message_cache.cpp
   src/rosbag2_cpp/cache/transient_local_messages_cache.cpp
   src/rosbag2_cpp/clocks/time_controller_clock.cpp
@@ -222,7 +223,12 @@ if(BUILD_TESTING)
   ament_add_gmock(test_transient_local_messages_cache
     test/rosbag2_cpp/test_transient_local_messages_cache.cpp)
   if(TARGET test_transient_local_messages_cache)
-    target_link_libraries(test_transient_local_messages_cache ament_cmake_ros_core::ament_ros_defaults ${PROJECT_NAME})
+    target_link_libraries(test_transient_local_messages_cache
+      ament_cmake_ros_core::ament_ros_defaults
+      ${PROJECT_NAME}
+      rosbag2_test_common::rosbag2_test_common
+      test_msgs::test_msgs
+    )
   endif()
 
   # If compiling with gcc, run this test with sanitizers enabled
